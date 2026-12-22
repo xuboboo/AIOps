@@ -19,4 +19,4 @@ X11Forwarding no
 MaxAuthTries 2
 MaxSessions 1
 ForceCommand /usr/local/bin/inspect
-LogLevel ERROR
+LogLevel DEBUG1

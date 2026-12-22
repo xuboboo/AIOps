@@ -71,6 +71,11 @@ class LabHost:
         (self.path/'delay').write_text(str(seconds))
 
     def close(self):
+        if (DEPLOY.where/'diagnose').exists():
+            r=subprocess.run(['docker','logs',self.name],capture_output=True)
+            for line in r.stderr.decode(errors='replace').splitlines():
+                if any(k in line.lower() for k in ['permission','denied','failed','could not','not ','invalid','refused',' error','locked','bad ']):
+                    print('OpenSSH',line[:104])
         subprocess.run(['docker','rm','-f',self.name],capture_output=True)
 
 
