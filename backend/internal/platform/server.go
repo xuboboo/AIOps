@@ -24,6 +24,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, key []byte) *Server {
 	s.identityRoutes()
 	s.adminRoutes()
 	s.accessRoutes()
+	s.messageRoutes()
 	s.internalRoutes()
 	s.credentialRoutes()
 	s.systemRoutes()

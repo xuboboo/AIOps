@@ -141,7 +141,11 @@ class Deployment:
                             stdin=text.encode('utf-8'), quiet=True)
 
     def migrate(self, name):
-        self.sql(self.bootstrap.roles(name))
+        statements = [self.bootstrap.roles(name), f"""
+        BEGIN; SET LOCAL ROLE {name}_migration; SET LOCAL search_path={name};
+        LOCK TABLE migrations IN EXCLUSIVE MODE;
+        """]
+
         files = []
         for base in ('pkg/web','internal/'+name):
             files.extend(sorted((ROOT / 'backend' / base / 'migrations').glob('*.sql')))
@@ -149,16 +153,21 @@ class Deployment:
             label = path.relative_to(ROOT / 'backend').as_posix()
             content = path.read_text(encoding='utf-8')
             digest = sha(content.encode('utf-8'))
-            current = self.sql(f"SELECT checksum FROM {name}.migrations WHERE name='{label}'")
-            if current == digest:
-                continue
-            if current:
-                raise RuntimeError(f"migration checksum mismatch: {label}")
-            self.sql(f"""
-            BEGIN; SET ROLE {name}_migration; SET LOCAL search_path={name};
+            if not re.fullmatch(r'[a-zA-Z0-9_/.-]+',label):
+                raise ValueError("invalid migration path")
+            statements.append(fr"""
+            DO $verify$
+            BEGIN
+              IF EXISTS(SELECT 1 FROM migrations WHERE name='{label}' AND checksum<>'{digest}') THEN
+                RAISE EXCEPTION 'migration checksum mismatch {label}';
+              END IF;
+            END $verify$;
+            SELECT NOT EXISTS(SELECT 1 FROM migrations WHERE name='{label}') AS pending \gset
+            \if :pending
             {content}
             INSERT INTO migrations(name,checksum) VALUES('{label}','{digest}');
-            COMMIT;""")
+            \endif
+            """)
         extra = ""
         if name == 'platform':
             extra = """
@@ -167,11 +176,14 @@ class Deployment:
             REVOKE UPDATE ON platform_business_audit,platform_settings,session_policy FROM platform_app;
             GRANT UPDATE(event_id) ON platform_business_audit TO platform_app;
             """
-        self.sql(f"""
+        statements.append(f"""
+        RESET ROLE;
         GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA {name} TO {name}_app;
         GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA {name} TO {name}_app;
         REVOKE INSERT,UPDATE,DELETE ON {name}.migrations FROM {name}_app;
-        SET search_path={name};{extra}""")
+        SET search_path={name};{extra}
+        COMMIT;""")
+        self.sql("\n".join(statements))
 
     def seed(self, manifests):
         b = self.bootstrap

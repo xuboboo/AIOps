@@ -5,6 +5,7 @@ import {LayoutDashboard,MonitorCog,BookOpenText,FolderGit2,Bot,PanelsTopLeft,Scr
 import Brand from './components/platform/Brand.vue'
 import Modal from './components/platform/Modal.vue'
 import {auth,bootstrap,logout,safe,sync,toast} from './api/platformV1'
+import Inbox from './components/platform/Inbox.vue'
 import Login from './platform/Login.vue'
 const route=useRoute(),router=useRouter()
 const collapsed=ref(false),mobileOpen=ref(false),menu=ref(false),searchOpen=ref(false),q=ref('')
@@ -80,6 +81,7 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
    <span class="org-label"><Building2/>{{auth.user.company.name}}</span><ChevronRight class="crumb"/><strong>{{active}}</strong>
    <span class="spacer"></span>
    <button class="quick" @click="searchOpen=true" aria-label="查找页面"><Search/><span>查找页面</span><kbd><Command/> K</kbd></button>
+   <Inbox/>
    <button class="avatar" aria-label="个人资料" @click="navigate('/profile')">{{auth.user.display_name[0]}}</button>
   </header>
   <div class="content">
