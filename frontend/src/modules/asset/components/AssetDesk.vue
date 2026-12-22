@@ -7,7 +7,7 @@ import Modal from '../../../components/platform/Modal.vue'
 import Empty from '../../../components/platform/Empty.vue'
 import Pager from '../../../components/platform/Pager.vue'
 import CheckList from '../../../components/platform/CheckList.vue'
-import {api,all,auth,base,can,createGroups,copy,query,post,put,remove,saveFile,safe,stamp,short,type Row} from '../../../api/platformV1'
+import {api,all,auth,base,can,createGroups,copy,query,post,put,remove,saveFile,safe,sync,stamp,short,type Row} from '../../../api/platformV1'
 const props=defineProps<{page:string}>()
 const route=useRoute()
 const root=base('asset')
