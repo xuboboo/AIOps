@@ -26,7 +26,7 @@ const opts:Row={gt:'大于',lt:'小于',eq:'等于',event:'来源端判定'}
 const list=ref<Row>({items:[],page:1,page_size:20,total:0}),q=ref<Row>({state:page==='incidents'?'active':''}),failed=ref(false)
 const summary=computed(()=>list.value.summary||{})
 const dialog=ref(''),form=ref<Row>({}),incident=ref<Row>(),busy=ref(false)
-const sources=ref<Row[]>([]),targets=ref<Row[]>([]),credentials=ref<Row[]>([]),channels=ref<Row[]>([])
+const sources=ref<Row[]>([]),targets=ref<Row[]>([]),credentials=ref<Row[]>([]),channels=ref<{id:string,name:string}[]>([])
 const groups=computed(()=>createGroups(page==='sources'?'alert.source.create':'alert.rule.create'))
 const isEvent=page==='incidents'||page==='history'
 const selectedSource=computed(()=>sources.value.find(s=>s.id===form.value.source_id))
@@ -85,7 +85,7 @@ async function loadTargets(){
  await getChannels(s.group_id)
 }
 async function getChannels(group:string){
- channels.value=(await api<Row[]>(root+'channels?group='+group)).filter(v=>v.healthy)
+ channels.value=(await api<{id:string,name:string,healthy:boolean}[]>(root+'channels?group='+group)).filter(v=>v.healthy)
 }
 function configure(v:Row){safe(async()=>{
  credentials.value=(await api<Row[]>('credentials')).filter(k=>!k.revoked_at&&k.group_id===v.group_id&&['key','token'].includes(k.kind))
