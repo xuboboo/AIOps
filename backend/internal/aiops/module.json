@@ -1,0 +1,74 @@
+{
+  "id": "aiops",
+  "label": "智能运维",
+  "order": 6,
+  "service": "aiops",
+  "port": 8080,
+  "installed": true,
+  "contractVersion": "v1",
+  "version": "0.1.0",
+  "requires": [
+    "asset"
+  ],
+  "callbacks": [],
+  "permissions": [
+    "aiops.group.analyze",
+    "aiops.group.stats",
+    "aiops.group.settings",
+    "aiops.group.configure",
+    "aiops.group.evaluate",
+    "aiops.group.feedback",
+    "aiops.group.review",
+    "aiops.connection.resolve",
+    "aiops.connection.probe",
+    "aiops.connection.use"
+  ],
+  "menus": [
+    {
+      "path": "assistant",
+      "label": "AI 运维助手",
+      "order": 1,
+      "any": [
+        "aiops.group.analyze"
+      ]
+    },
+    {
+      "path": "analysis",
+      "label": "智能分析",
+      "order": 2,
+      "any": [
+        "aiops.group.analyze"
+      ]
+    },
+    {
+      "path": "records",
+      "label": "分析记录",
+      "order": 3,
+      "any": [
+        "aiops.group.analyze"
+      ]
+    },
+    {
+      "path": "usage",
+      "label": "AI 使用统计",
+      "order": 4,
+      "any": [
+        "aiops.group.stats"
+      ]
+    },
+    {
+      "path": "settings",
+      "label": "AI 设置",
+      "order": 5,
+      "any": [
+        "aiops.group.settings",
+        "aiops.group.configure",
+        "aiops.group.evaluate"
+      ]
+    }
+  ],
+  "health": {
+    "live": "/healthz",
+    "ready": "/readyz"
+  }
+}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {useRoute} from 'vue-router'
 import {ref,computed,onMounted} from 'vue'
 import {Activity,Plus,RefreshCw,Settings,Search,Link2} from '@lucide/vue'
 import {safe,api,post,put,all,stamp,short,createGroups,can,auth,base,query,sync,notify,ApiError,type Row} from '../../../api/platformV1'
@@ -8,6 +9,7 @@ import Empty from '../../../components/platform/Empty.vue'
 import Pager from '../../../components/platform/Pager.vue'
 import Trend from './Trend.vue'
 const {page}=defineProps<{page:string}>()
+const route=useRoute()
 const root=base('observability')
 const titles:Row={overview:'监控概览',infrastructure:'基础设施',instances:'监控管理',availability:'域名与可用性',models:'模型观测'}
 const hints:Row={overview:'查看当前授权范围内的采样时间、采集状态和趋势',infrastructure:'把已登记的资产绑定到监控实例',instances:'核验监控后端、连接授权与存储身份',availability:'对已审批的 HTTPS 目标执行只读检查',models:'独立查看 GPU 与推理服务的运行指标'}
@@ -31,9 +33,10 @@ const options=(v:Row)=>Object.keys(metrics.value).filter(k=>{
 let generation=0
 async function request(v:Row,key:string,minutes:number){
  if(!key||v.state!=='active')return {status:key?v.state:'unconfigured'}
- const until=new Date()
+ const frozen=route.query.monitor===v.id&&route.query.until&&route.query.from
+ const until=frozen?new Date(String(route.query.until)):new Date()
  try{
-  return await api(root+'monitors/'+v.id+'/window?'+query({metric:key,from:new Date(until.getTime()-minutes*60000).toISOString(),until:until.toISOString()}))
+  return await api(root+'monitors/'+v.id+'/window?'+query({metric:key,from:frozen?route.query.from:new Date(until.getTime()-minutes*60000).toISOString(),until:until.toISOString(),as_of:frozen?until.toISOString():undefined}))
  }catch(e){return {status:'unavailable',trace:e instanceof ApiError?e.trace:undefined}}
 }
 async function load(n=1){
@@ -100,6 +103,15 @@ async function trend(){
 onMounted(async()=>{
  if(isMonitor)await safe(async()=>{metrics.value=await api(root+'metrics')})
  await load()
+ if(isMonitor&&route.query.monitor){
+  await safe(async()=>{
+   const v=await api(root+'monitors/'+encodeURIComponent(String(route.query.monitor)))
+   chosen.value=v
+   metric.value=String(route.query.metric||options(v)[0])
+   open('trend')
+   await trend()
+  })
+ }
 })
 </script>
 <template>
@@ -153,9 +165,11 @@ onMounted(async()=>{
  <div class="stack" v-if="dialog==='trend'&&chosen">
   <div class="toolbar">
    <select v-model="metric" aria-label="指标" @change="trend"><option v-for="k in options(chosen)" :key="k" :value="k">{{metrics[k].name}}（{{metrics[k].unit}}）</option></select>
-   <select aria-label="窗口" v-model.number="period" @change="trend"><option v-for="v in [15,60,360,1440]" :key="v" :value="v">{{v}} 分钟</option></select>
+   <select v-if="!route.query.until" aria-label="窗口" v-model.number="period" @change="trend"><option v-for="v in [15,60,360,1440]" :key="v" :value="v">{{v}} 分钟</option></select>
    <span class="tag">{{states[reading?.status||'loading']}}</span>
+   <router-link v-if="metric&&can('aiops.group.analyze',chosen.group_id)" :to="{path:'/aiops/assistant',query:{monitor:chosen.id,metric}}">只读分析</router-link>
   </div>
+  <small v-if="route.query.until">按分析截止时间回放 · {{stamp(String(route.query.until))}}</small>
   <Trend v-if="reading?.summary" :data="reading" :key="reading.as_of"/>
   <Empty v-else :error="reading?.status==='unavailable'" :title="fetching?'正在读取…':states[reading?.status]" :hint="reading?.trace?'请求编号 '+reading.trace:'仅显示当前授权范围内的已验证样本'"/>
  </div>

@@ -150,7 +150,9 @@ func Configure(s *Server) {
 	s.API("GET", "resources/{id}", "resource.read", func(r *Request) any {
 		v := r.Get("", r.Resource, "read")
 		Visible(slices.Contains(baseKinds, v.Kind))
-		return visibleAsset(r, v)
+		historical, ok := r.At(v, parseCutoff(r))
+		Visible(ok && historical.Group == v.Group)
+		return visibleAsset(r, historical)
 	})
 	s.API("GET", "resources/{id}/history", "resource.history", func(r *Request) any {
 		v := r.Get("", r.Resource, "read")
