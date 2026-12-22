@@ -117,6 +117,24 @@ func (s *Server) claim(c *C) any {
 	})
 }
 func (s *Server) dispatchRoutes(ctx context.Context) {
+	s.internal("nodes/options", serviceUser, "node.options", func(c *C) any {
+		var v struct {
+			Target p.Item
+			Pool   string
+			Group  string `json:"group_id"`
+		}
+		c.Bind(&v)
+		Require(IsID(v.Target.ID) && IsID(v.Group), "须指定资源和授权组")
+		joint(c, []p.Item{v.Target}, v.Group)
+		return c.Rows(`SELECT n.id,n.name,n.region,n.os,n.arch,n.version,n.tools,n.capacity,
+     n.enabled AND n.heartbeat>now()-make_interval(secs=>$5) AS online,
+     ARRAY(SELECT d.capability FROM dispatch_routes d WHERE d.service_id=$1 AND d.pool=$2 AND d.target_permission=$3
+       AND d.capability=ANY(n.capabilities) AND n.tools ? d.capability ORDER BY d.capability) AS capabilities
+   FROM execution_nodes n JOIN services s ON n.service_id=s.id AND s.enabled AND s.purpose=$2
+   WHERE n.pool=$2 AND $4=ANY(n.targets) AND EXISTS(SELECT 1 FROM dispatch_routes d WHERE d.service_id=$1
+     AND d.pool=$2 AND d.target_permission=$3 AND d.capability=ANY(n.capabilities))
+   ORDER BY n.name`, c.Service, v.Pool, v.Target.Permission, v.Target.ID, s.config.Current().Heartbeat)
+	})
 	s.internal("dispatch", serviceRequired, "dispatch.create", s.enqueue)
 	s.internal("dispatch/{id}/status", serviceRequired, "dispatch.read", func(c *C) any { return dispatchStatus(c, c.Resource) })
 	s.internal("dispatch/{id}/cancel", serviceRequired, "dispatch.cancel", func(c *C) any {
