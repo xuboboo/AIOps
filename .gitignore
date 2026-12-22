@@ -1,0 +1,24 @@
+# Local material and build outputs
+.local/
+.bootstrap/
+*.key
+*.pem
+*.pfx
+*.dump
+*.bak
+*.log
+*.exe
+*.test
+*.out
+.env
+.env.*
+dist/
+node_modules/
+coverage/
+*.tsbuildinfo
+__pycache__/
+.venv/
+.playwright/
+.DS_Store
+.idea/
+.vscode/
