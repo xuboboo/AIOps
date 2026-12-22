@@ -171,7 +171,7 @@ class Deployment:
         extra = ""
         if name == 'platform':
             extra = """
-            REVOKE INSERT,UPDATE,DELETE ON module_catalog,active_module_catalog,connection_target,connection_operations,workload_secrets FROM platform_app;
+            REVOKE INSERT,UPDATE,DELETE ON module_catalog,active_module_catalog,connection_target,connection_operations,workload_secrets,dispatch_routes FROM platform_app;
             REVOKE DELETE ON platform_business_audit,platform_settings,session_policy FROM platform_app;
             REVOKE UPDATE ON platform_business_audit,platform_settings,session_policy FROM platform_app;
             GRANT UPDATE(event_id) ON platform_business_audit TO platform_app;
@@ -196,7 +196,8 @@ class Deployment:
               INSERT INTO groups(id,name,kind,protected) VALUES('{b.group}','平台运维组','team',true);
               INSERT INTO access_member VALUES('{b.group}','{b.user}');
               COMMIT;""")
-        bindings = b.bind('gateway','gateway') + ''.join(b.bind(m['id'],'api') for m in manifests)
+        from runners import identities
+        bindings = identities(self) + b.bind('gateway','gateway') + ''.join(b.bind(m['id'],'api') for m in manifests)
         self.sql(f"BEGIN; SET LOCAL search_path=platform;{bindings} COMMIT;")
         expected = int(self.sql("SELECT version FROM platform.active_module_catalog"))
         self.sql(publish_sql(manifests, expected))
@@ -204,20 +205,24 @@ class Deployment:
     def initialize(self, manifests, port, *, assets=True, rebuild=None, shared=False):
         names = ['platform','gateway'] + [m['id'] for m in manifests]
         from shared import prepare, initialize
+        from runners import active, networks
+        self.workers=active(names)
+        build_names=names+list(self.workers)
         self.actors = names
         shared = shared or bool(set(names) & {'knowledge','automation','delivery','itsm','alert','bastion'})
-        self.bootstrap = Bootstrap(self.where, names + (['minio','rabbitmq'] if shared else []))
+        self.bootstrap = Bootstrap(self.where, build_names + (['minio','rabbitmq'] if shared else []))
         for ext in ('crt','key'):
             private(self.bootstrap.root / f'gateway/public.{ext}',(self.bootstrap.root / f'public/tls.{ext}').read_bytes())
         images = json.loads(self.lock.read_text()) if self.lock.exists() else {}
-        for name in names:
+        for name in build_names:
             if name not in images or not rebuild or name in rebuild:
                 print(f"Building {name}", flush=True)
                 images[name] = build_image(name, assets=assets)
-        images = {k:images[k] for k in names}
-        config = core_config(images,port)
+        images = {k:images[k] for k in build_names}
+        config = core_config({k:images[k] for k in names},port)
         if shared:
             prepare(self,config)
+            networks(self,config,images)
         self.lock.write_text(json.dumps(images,indent=2), encoding='utf-8')
         self.file.write_text(json.dumps(config,indent=2), encoding='utf-8')
         self.compose('up','-d','--wait','--wait-timeout','100','postgres')
@@ -229,7 +234,7 @@ class Deployment:
         if shared:
             initialize(self)
         self.compose('up','-d','--wait','--wait-timeout','110','platform')
-        self.compose('up','-d','--wait','--wait-timeout','110',*[n for n in names if n!='platform'])
+        self.compose('up','-d','--wait','--wait-timeout','110',*[n for n in build_names if n!='platform'])
         print('Local console: https://localhost' + (f':{port}' if port!=443 else ''))
         print(f"First login: admin, local secret file {self.where / 'secrets/install/admin-password'}")
 
@@ -256,7 +261,9 @@ def main():
         if a.action == 'up':
             d.initialize(manifests,a.port,assets=not a.backend_only,rebuild=a.rebuild,shared=a.shared)
         else:
-            for name in ['platform','gateway']+[m['id'] for m in manifests]:
+            from runners import active
+            names=['platform','gateway']+[m['id'] for m in manifests]
+            for name in names+list(active(names)):
                 print(name,build_image(name,assets=not a.backend_only))
     elif a.action=='probe':
         d.compose('exec','-T','platform','/service','probe')

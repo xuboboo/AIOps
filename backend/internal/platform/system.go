@@ -29,6 +29,7 @@ func (s *Server) systemRoutes() {
 		} else {
 			Check(!c.Exists("SELECT 1 FROM available_modules WHERE enabled AND manifest->'requires' ? $1", id), "有启用的模块依赖此服务")
 			Check(!c.Exists("SELECT 1 FROM dispatch WHERE module=$1 AND state IN ('running','unknown','cancelling')", id), "仍有执行中的任务或结果待核验")
+			c.Exec("UPDATE dispatch SET state='denied',updated_at=now(),completed_at=now(),failure='module_disabled' WHERE module=$1 AND state='waiting'", id)
 			c.Exec("UPDATE delegations SET revoked_at=now() WHERE service_id=(SELECT id FROM services WHERE name=$1) AND revoked_at IS NULL", id)
 		}
 		c.Exec("UPDATE module_state SET enabled=$1 WHERE module=$2", in.Enabled, id)
@@ -73,6 +74,9 @@ func (s *Server) systemRoutes() {
 		}
 		c.Bind(&v)
 		Require(OneOf(v.Pool, "ops", "build", "release") && v.Capacity > 0 && v.Capacity <= 128 && len(v.Targets) > 0 && len(v.Capabilities) > 0, "需要用途、容量、能力和精确范围")
+		for _, cap := range v.Capabilities {
+			Require(safeName.MatchString(cap), "能力格式错误")
+		}
 		for _, id := range v.Targets {
 			Require(IsID(id), "节点不支持通配范围")
 		}
@@ -86,6 +90,28 @@ func (s *Server) systemRoutes() {
 		var v struct{ Enabled bool }
 		c.Bind(&v)
 		Visible(c.Exec("UPDATE execution_nodes SET enabled=$1 WHERE id=$2", v.Enabled, c.Resource) > 0)
+		if !v.Enabled {
+			c.Exec("UPDATE dispatch SET state='denied',completed_at=now(),updated_at=now(),failure='node_disabled' WHERE node_id=$1 AND state='waiting'", c.Resource)
+		}
+		return nil
+	})
+	s.api("PUT", "nodes/{id}/scope", adminRequired, "node.scope", func(c *C) any {
+		var v struct {
+			Targets      []string
+			Capabilities []string
+			Capacity     int
+			Region       string
+		}
+		c.Bind(&v)
+		Require(len(v.Targets) > 0 && len(v.Capabilities) > 0 && v.Capacity > 0 && v.Capacity <= 128, "需要明确的目标、容量和能力")
+		for _, id := range v.Targets {
+			Require(IsID(id), "节点只能登记确切目标")
+		}
+		for _, cap := range v.Capabilities {
+			Require(safeName.MatchString(cap), "能力格式错误")
+		}
+		Check(c.Exec(`UPDATE execution_nodes SET targets=$1,capabilities=$2,region=$3,capacity=$4
+          WHERE id=$5 AND NOT enabled AND NOT EXISTS(SELECT 1 FROM dispatch WHERE node_id=$5 AND state IN ('running','unknown','cancelling','waiting'))`, v.Targets, v.Capabilities, Text(v.Region, 80), v.Capacity, c.Resource) > 0, "请先停用并清理在途任务")
 		return nil
 	})
 	s.internal("nodes/heartbeat", serviceRequired, "node.heartbeat", func(c *C) any {
@@ -95,8 +121,12 @@ func (s *Server) systemRoutes() {
 		}
 		c.Bind(&v)
 		Require(len(JSON(v.Tools)) < 1024, "工具清单过大")
-		return c.One(`UPDATE execution_nodes SET heartbeat=now(),version=$1,os=$2,arch=$3,tools=$4
+		rows := c.Rows(`UPDATE execution_nodes SET heartbeat=now(),version=$1,os=$2,arch=$3,tools=$4
    WHERE service_id=$5 RETURNING id,pool,enabled,region,capacity,capabilities`, v.Version, v.OS, v.Arch, v.Tools, c.Service)
+		if len(rows) == 0 {
+			return M{"enabled": false, "state": "unregistered"}
+		}
+		return rows[0]
 	})
 	s.api("GET", "runtime-config", adminRequired, "config.read", func(c *C) any { return c.Rows("SELECT * FROM runtime_config ORDER BY version DESC") })
 	s.api("PUT", "runtime-config", adminRequired, "config.write", func(c *C) any {
