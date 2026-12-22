@@ -58,7 +58,7 @@ class Tickets(unittest.TestCase):
 
     def test_request_to_closed(self):
         app,g,owner,agent,peer,review=setup_queues(self.a)
-        data=dict(category='resource',title='申请测试数据库',description='用于隔离验收')
+        data=dict(category='resource',title='申请测试数据库',description='用于隔离验收\n请勿实际创建')
         t=owner.post(KT,data,status=201)
         path=KT+'/'+t['id']
         self.assertEqual('pending',t['status'])

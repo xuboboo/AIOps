@@ -81,7 +81,7 @@ func transition(r *Request) any {
 	prior := Str(t, "status")
 	episode := ""
 	if len(v.Note) > 0 {
-		v.Note = Text(v.Note, 8000)
+		v.Note = Paragraph(v.Note, 8000)
 	}
 	switch v.Action {
 	case "claim":
@@ -108,19 +108,19 @@ func transition(r *Request) any {
 		t["handler"] = v.Handler
 		t["handling_group"] = v.Group
 	case "comment":
-		v.Note = Text(v.Note, 8000)
+		v.Note = Paragraph(v.Note, 8000)
 	case "submit":
-		t["result"] = Text(v.Note, 8000)
+		t["result"] = Paragraph(v.Note, 8000)
 		t["status"] = "confirmation"
 	case "return":
-		v.Note = Text(v.Note, 8000)
+		v.Note = Paragraph(v.Note, 8000)
 		t["status"] = "processing"
 	case "confirm":
 		t["status"] = "closed"
 	case "withdraw":
 		t["status"] = "withdrawn"
 	case "reopen":
-		v.Note = Text(v.Note, 8000)
+		v.Note = Paragraph(v.Note, 8000)
 		e := r.One("SELECT episode_id FROM episodes WHERE incident_id=$1 ORDER BY occurred_at DESC LIMIT 1", t["incident_id"])
 		episode = Str(e, "episode_id")
 		t["status"] = "pending"

@@ -74,6 +74,11 @@ func Secret() string {
 func Digest(b []byte) string { v := sha256.Sum256(b); return hex.EncodeToString(v[:]) }
 func Hash(v string) string   { return Digest([]byte(v)) }
 func JSON(v any) []byte      { b, err := json.Marshal(v); Must(err); return b }
+func Paragraph(s string, max int) string {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+	Require(s != "" && utf8.RuneCountInString(s) <= max && !strings.ContainsRune(s, 0), "请检查多行文本及长度")
+	return s
+}
 func Text(s string, max int) string {
 	s = strings.TrimSpace(s)
 	Require(s != "" && utf8.RuneCountInString(s) <= max && !strings.ContainsAny(s, "\x00\r\n"), "请检查必填字段及长度")

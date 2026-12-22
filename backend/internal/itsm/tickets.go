@@ -187,7 +187,7 @@ func create(r *Request) any {
 		g = Str(routes[0], "handling_group")
 	}
 	t := r.One(`INSERT INTO tickets(title,description,category,urgency,applicant,application_group,handling_group,business_id,resource_id,expected_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, Text(v.Title, 160), Text(v.Description, 8000), v.Category, v.Urgency, r.Subject, v.Group, g, v.Business, v.Resource, v.Expected)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, Text(v.Title, 160), Paragraph(v.Description, 8000), v.Category, v.Urgency, r.Subject, v.Group, g, v.Business, v.Resource, v.Expected)
 	r.Resource = Str(t, "id")
 	r.Status = 201
 	record(r, t, "create", "", "", "")

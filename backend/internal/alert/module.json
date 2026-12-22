@@ -1,0 +1,73 @@
+{
+  "id": "alert",
+  "label": "告警与事件",
+  "order": 5,
+  "service": "alert",
+  "port": 8080,
+  "installed": true,
+  "contractVersion": "v1",
+  "version": "0.1.0",
+  "requires": [],
+  "callbacks": [
+    "/hooks/alert/ingest"
+  ],
+  "permissions": [
+    "alert.source.create",
+    "alert.source.read",
+    "alert.source.manage",
+    "alert.source.delete",
+    "alert.rule.create",
+    "alert.rule.read",
+    "alert.rule.manage",
+    "alert.rule.respond",
+    "alert.rule.ticket",
+    "alert.rule.delete",
+    "alert.connection.resolve",
+    "alert.connection.probe",
+    "alert.connection.use"
+  ],
+  "menus": [
+    {
+      "path": "incidents",
+      "label": "当前告警",
+      "order": 1,
+      "any": [
+        "alert.rule.read",
+        "alert.rule.respond"
+      ]
+    },
+    {
+      "path": "history",
+      "label": "历史告警",
+      "order": 2,
+      "any": [
+        "alert.rule.read",
+        "alert.rule.respond"
+      ]
+    },
+    {
+      "path": "rules",
+      "label": "告警规则",
+      "order": 3,
+      "any": [
+        "alert.rule.create",
+        "alert.rule.read",
+        "alert.rule.manage"
+      ]
+    },
+    {
+      "path": "sources",
+      "label": "外部告警接入",
+      "order": 4,
+      "any": [
+        "alert.source.create",
+        "alert.source.read",
+        "alert.source.manage"
+      ]
+    }
+  ],
+  "health": {
+    "live": "/healthz",
+    "ready": "/readyz"
+  }
+}

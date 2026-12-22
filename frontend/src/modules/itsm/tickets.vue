@@ -99,7 +99,8 @@ function retry(id:string){safe(async()=>{await post(detailPath()+'/notifications
 watch(()=>route.query.id,read)
 onMounted(async()=>{
  await safe(async()=>{options.value=await api(url+'options')})
- if(!permits('apply').length)tab.value='pending'
+ if(route.query.incident_id){tab.value='history';historyAll.value=true;queryForm.value.incident_id=route.query.incident_id}
+ else if(!permits('apply').length)tab.value='pending'
  await load();await read()
 })
 </script>
