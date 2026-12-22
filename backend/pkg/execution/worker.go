@@ -28,6 +28,7 @@ type Task struct {
 	Capability string
 }
 
+func (t *Task) Client() *http.Client { return t.Worker.client }
 func (t *Task) System(path string, body, out any) {
 	t.Platform(t.Worker.client, path, body, out, "")
 }

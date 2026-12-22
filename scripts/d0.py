@@ -171,7 +171,7 @@ class Deployment:
         extra = ""
         if name == 'platform':
             extra = """
-            REVOKE INSERT,UPDATE,DELETE ON module_catalog,active_module_catalog,connection_target,connection_operations,workload_secrets,dispatch_routes FROM platform_app;
+            REVOKE INSERT,UPDATE,DELETE ON module_catalog,active_module_catalog,connection_target,connection_operations,workload_secrets,dispatch_routes,ssh_attestations FROM platform_app;
             REVOKE DELETE ON platform_business_audit,platform_settings,session_policy FROM platform_app;
             REVOKE UPDATE ON platform_business_audit,platform_settings,session_policy FROM platform_app;
             GRANT UPDATE(event_id) ON platform_business_audit TO platform_app;

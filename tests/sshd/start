@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cp /lab/hostkey /run/ssh_host_ed25519_key
+chmod 600 /run/ssh_host_ed25519_key
+touch /run/received
+chmod 0622 /run/received
+exec /usr/sbin/sshd -D -e

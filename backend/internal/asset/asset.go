@@ -196,6 +196,7 @@ func Configure(s *Server) {
 	businessRoutes(s)
 	collectionRoutes(s)
 	accountRoutes(s)
+	s.Service("POST", "execution/verify", "resource.recheck", verifyEndpoint)
 }
 
 func parseCutoff(r *Request) time.Time {

@@ -1,0 +1,91 @@
+"""Two isolated Alpine/OpenSSH targets with separate host identities. No host port."""
+import base64
+import hashlib
+import subprocess
+import time
+
+from client import DEPLOY,ROOT,uid
+from d0 import run
+from bootstrap import private,protect
+from test_asset import AS,server
+from attest import approve
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
+
+IMAGE='aiops-local/test-ssh:1'
+
+
+def image():
+    run('docker','build','--provenance=false','-q','-t',IMAGE,'tests/sshd',quiet=True)
+
+
+def keys():
+    key=ed25519.Ed25519PrivateKey.generate()
+    public=key.public_key().public_bytes(serialization.Encoding.OpenSSH,serialization.PublicFormat.OpenSSH)
+    secret=key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.OpenSSH,serialization.NoEncryption())
+    return secret,public
+
+
+def fingerprint(pub):
+    return 'SHA256:'+base64.b64encode(hashlib.sha256(base64.b64decode(pub.split()[1])).digest()).decode().rstrip('=')
+
+
+class LabHost:
+    def __init__(self,test,a,user,group,*,module='automation',delay=0,bad_key=False):
+        username,network={'automation':('reporter','runner-ops'),'bastion':('viewer','session')}[module]
+        tag=uid()
+        self.name='aiops-sshd-'+tag[:8]
+        path=DEPLOY.where/'secrets'/'test-hosts'/tag
+        self.path=path
+        protect(path)
+        hostkey,pub=keys()
+        ca,authority=keys()
+        principal='test-'+tag
+        private(path/'ca.pub',authority+b'\n')
+        private(path/'hostkey',hostkey)
+        private(path/(username+'.principal'),principal+'\n')
+        private(path/'delay',str(delay))
+        run('docker','run','-d','--rm','--name',self.name,'--network',DEPLOY.name+'_'+network,
+            '--read-only','--pids-limit','40','--memory','64m','--security-opt','no-new-privileges',
+            '-v',str(path)+':/lab:ro','--tmpfs','/run:rw,nosuid,noexec,nodev,size=1m',IMAGE,quiet=True)
+        test.addCleanup(self.close)
+        self.ip=run('docker','inspect','-f','{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',self.name,quiet=True)
+        self.record=server(group,self.name,self.ip)
+        self.record.update(port=2222,network=tag)
+        self.server=user.post(AS+'servers',self.record)['id']
+        c=a.post('credentials',dict(name=self.name,group=group,kind='ssh',secret=ca.decode(),days=1))
+        self.credential=c['id']
+        self.account=user.post(AS+'accounts',dict(group_id=group,resource_id=self.server,username=username,
+             reference='vault:'+self.credential,purposes=[module]))['id']
+        approve(DEPLOY,module=module,server=self.server,account=self.account,username=username,ip=self.ip,port=2222,
+            region='lab',fingerprint=fingerprint(authority if bad_key else pub),credential=self.credential,
+            version=c['version'],principal=principal)
+        self.entry={'server_id':self.server,'account_id':self.account}
+        test.assertEqual([],self.received())
+
+    def received(self):
+        return run('docker','exec',self.name,'cat','/run/received',quiet=True).splitlines()
+
+    def delay(self,seconds):
+        assert seconds in (0,3,12)
+        (self.path/'delay').write_text(str(seconds))
+
+    def close(self):
+        subprocess.run(['docker','rm','-f',self.name],capture_output=True)
+
+
+def node(a,pool,targets,capacity=1):
+    who,caps={'ops':('ops-worker',['ssh-inspection']),'build':('build-runner',['native-package']),
+              'release':('release-runner',['release-package'])}[pool]
+    body=dict(capabilities=caps,targets=targets,capacity=capacity,region='lab')
+    existing=next((v for v in a.get('nodes') if v['name']=='lab-'+pool),None)
+    if existing:
+        n=existing['id']
+        a.put('nodes/'+n,dict(enabled=False))
+        a.put('nodes/'+n+'/scope',body)
+    else:
+        n=a.post('nodes',dict(**body,name='lab-'+pool,service=who,pool=pool))['id']
+    a.put('nodes/'+n,dict(enabled=True))
+    from client import wait_for
+    wait_for(lambda:any(v['id']==n and v['online'] and caps[0] in v['tools'] for v in a.get('nodes')))
+    return n
