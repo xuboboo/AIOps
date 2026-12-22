@@ -1,0 +1,38 @@
+{
+  "id": "itsm",
+  "label": "运维工单",
+  "order": 8,
+  "service": "itsm",
+  "port": 8080,
+  "installed": true,
+  "contractVersion": "v1",
+  "version": "0.1.0",
+  "requires": [],
+  "callbacks": [],
+  "permissions": [
+    "itsm.group.apply",
+    "itsm.group.handle",
+    "itsm.group.review",
+    "itsm.group.configure",
+    "itsm.connection.resolve",
+    "itsm.connection.probe",
+    "itsm.connection.use"
+  ],
+  "menus": [
+    {
+      "path": "tickets",
+      "label": "工单中心",
+      "order": 1,
+      "any": [
+        "itsm.group.apply",
+        "itsm.group.handle",
+        "itsm.group.review",
+        "itsm.group.configure"
+      ]
+    }
+  ],
+  "health": {
+    "live": "/healthz",
+    "ready": "/readyz"
+  }
+}
