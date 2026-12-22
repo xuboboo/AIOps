@@ -189,9 +189,12 @@ class Deployment:
         expected = int(self.sql("SELECT version FROM platform.active_module_catalog"))
         self.sql(publish_sql(manifests, expected))
 
-    def initialize(self, manifests, port, *, assets=True, rebuild=None):
+    def initialize(self, manifests, port, *, assets=True, rebuild=None, shared=False):
         names = ['platform','gateway'] + [m['id'] for m in manifests]
-        self.bootstrap = Bootstrap(self.where, names)
+        from shared import prepare, initialize
+        self.actors = names
+        shared = shared or bool(set(names) & {'knowledge','automation','delivery','itsm','alert','bastion'})
+        self.bootstrap = Bootstrap(self.where, names + (['minio','rabbitmq'] if shared else []))
         for ext in ('crt','key'):
             private(self.bootstrap.root / f'gateway/public.{ext}',(self.bootstrap.root / f'public/tls.{ext}').read_bytes())
         images = json.loads(self.lock.read_text()) if self.lock.exists() else {}
@@ -201,6 +204,8 @@ class Deployment:
                 images[name] = build_image(name, assets=assets)
         images = {k:images[k] for k in names}
         config = core_config(images,port)
+        if shared:
+            prepare(self,config)
         self.lock.write_text(json.dumps(images,indent=2), encoding='utf-8')
         self.file.write_text(json.dumps(config,indent=2), encoding='utf-8')
         self.compose('up','-d','--wait','--wait-timeout','100','postgres')
@@ -209,6 +214,8 @@ class Deployment:
             if name != "gateway":
                 self.migrate(name)
         self.seed(manifests)
+        if shared:
+            initialize(self)
         self.compose('up','-d','--wait','--wait-timeout','110','platform')
         self.compose('up','-d','--wait','--wait-timeout','110',*[n for n in names if n!='platform'])
         print('Local console: https://localhost' + (f':{port}' if port!=443 else ''))
@@ -222,6 +229,7 @@ def main():
     arg.add_argument('--port',type=int,default=443)
     arg.add_argument('--modules',nargs='*',default=None)
     arg.add_argument('--core',action='store_true')
+    arg.add_argument('--shared',action='store_true')
     arg.add_argument('--backend-only',action='store_true',help='build the gateway without static files for API tests')
     arg.add_argument('--rebuild',nargs='+')
     a = arg.parse_args()
@@ -234,7 +242,7 @@ def main():
                 run(npm,'--prefix','frontend','ci')
             run(npm,'--prefix','frontend','run','build')
         if a.action == 'up':
-            d.initialize(manifests,a.port,assets=not a.backend_only,rebuild=a.rebuild)
+            d.initialize(manifests,a.port,assets=not a.backend_only,rebuild=a.rebuild,shared=a.shared)
         else:
             for name in ['platform','gateway']+[m['id'] for m in manifests]:
                 print(name,build_image(name,assets=not a.backend_only))
