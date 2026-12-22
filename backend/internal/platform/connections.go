@@ -72,7 +72,14 @@ func (s *Server) probe(c *C, t target, size bool) (bool, int64) {
 	if err != nil {
 		return false, 0
 	}
-	req.Header.Set("Authorization", "Bearer "+string(secret))
+	switch t.Provider {
+	case "prometheus", "langfuse":
+		req.SetBasicAuth(t.Login, string(secret))
+	case "signoz":
+		req.Header.Set("SIGNOZ-API-KEY", string(secret))
+	default:
+		req.Header.Set("Authorization", "Bearer "+string(secret))
+	}
 	res, err := client.Do(req)
 	if err != nil {
 		return false, 0
