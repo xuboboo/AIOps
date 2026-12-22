@@ -1,0 +1,76 @@
+{
+  "id": "automation",
+  "label": "自动化运维",
+  "order": 3,
+  "service": "automation",
+  "port": 8080,
+  "installed": true,
+  "contractVersion": "v1",
+  "version": "0.1.0",
+  "requires": [
+    "asset"
+  ],
+  "callbacks": [],
+  "permissions": [
+    "automation.template.create",
+    "automation.template.read",
+    "automation.template.edit",
+    "automation.template.review",
+    "automation.template.disable",
+    "automation.template.execute",
+    "automation.template.approve",
+    "automation.group.run",
+    "automation.group.jobs",
+    "automation.group.cancel",
+    "automation.group.supervise",
+    "automation.server.execute",
+    "automation.server.read",
+    "automation.server.approve",
+    "automation.account.use",
+    "automation.account.read",
+    "automation.account.approve",
+    "automation.collection.use",
+    "automation.host.execute"
+  ],
+  "menus": [
+    {
+      "path": "workbench",
+      "label": "工作台",
+      "order": 1,
+      "any": [
+        "automation.group.jobs",
+        "automation.group.run"
+      ]
+    },
+    {
+      "path": "templates",
+      "label": "标准作业",
+      "order": 2,
+      "any": [
+        "automation.template.create",
+        "automation.template.read"
+      ]
+    },
+    {
+      "path": "jobs",
+      "label": "执行记录",
+      "order": 3,
+      "any": [
+        "automation.group.jobs"
+      ]
+    },
+    {
+      "path": "approvals",
+      "label": "作业审批",
+      "order": 4,
+      "any": [
+        "automation.template.review",
+        "automation.template.approve"
+      ]
+    }
+  ],
+  "health": {
+    "live": "/healthz",
+    "ready": "/readyz"
+  }
+}
