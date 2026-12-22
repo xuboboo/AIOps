@@ -197,7 +197,7 @@ class Deployment:
               INSERT INTO access_member VALUES('{b.group}','{b.user}');
               COMMIT;""")
         from runners import identities
-        bindings = identities(self) + b.bind('gateway','gateway') + ''.join(b.bind(m['id'],'api') for m in manifests)
+        bindings = b.bind('gateway','gateway') + ''.join(b.bind(m['id'],'api') for m in manifests) + identities(self)
         self.sql(f"BEGIN; SET LOCAL search_path=platform;{bindings} COMMIT;")
         expected = int(self.sql("SELECT version FROM platform.active_module_catalog"))
         self.sql(publish_sql(manifests, expected))
