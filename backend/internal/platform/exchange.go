@@ -8,8 +8,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	. "github.com/xuboboo/AIOps/backend/pkg/platformv1"
@@ -123,6 +125,9 @@ func (s *Server) exchangeRoutes() {
 			req.Header.Set("Content-Encoding", "snappy")
 			req.Header.Set("X-Prometheus-Remote-Write-Version", "0.1.0")
 		}
+		started := time.Now()
+		var first atomic.Int64
+		req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: func() { first.Store(time.Since(started).Microseconds()) }}))
 		resp, err := client.Do(req)
 		if err != nil {
 			Fail(503, "transport", "后端连接不可用")
@@ -137,6 +142,6 @@ func (s *Server) exchangeRoutes() {
 			Fail(503, "size", "后端结果过大，请缩小时间范围")
 		}
 		audit(c, "allowed")
-		return Response{Body: data, Fingerprint: Digest(resp.TLS.PeerCertificates[0].Raw), Storage: storage, Provider: t.Provider, Version: t.Version}
+		return Response{Elapsed: float64(time.Since(started).Microseconds()) / 1000, FirstByte: float64(first.Load()) / 1000, Status: resp.StatusCode, Expires: resp.TLS.PeerCertificates[0].NotAfter.UTC().Format(time.RFC3339), Body: data, Fingerprint: Digest(resp.TLS.PeerCertificates[0].Raw), Storage: storage, Provider: t.Provider, Version: t.Version}
 	})
 }

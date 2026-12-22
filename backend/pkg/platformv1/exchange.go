@@ -15,9 +15,13 @@ type Exchange struct {
 	Payload    []byte `json:"payload,omitempty"`
 }
 type Response struct {
-	Body        []byte `json:"body,omitempty"`
-	Fingerprint string `json:"fingerprint"`
-	Storage     string `json:"storage_id"`
-	Version     int    `json:"credential_version"`
-	Provider    string `json:"provider"`
+	Elapsed     float64 `json:"elapsed_ms"`
+	FirstByte   float64 `json:"ttfb_ms"`
+	Status      int     `json:"http_status"`
+	Expires     string  `json:"certificate_expires_at"`
+	Body        []byte  `json:"body,omitempty"`
+	Fingerprint string  `json:"fingerprint"`
+	Storage     string  `json:"storage_id"`
+	Version     int     `json:"credential_version"`
+	Provider    string  `json:"provider"`
 }

@@ -1,0 +1,98 @@
+{
+  "id": "observability",
+  "label": "可观测性",
+  "order": 2,
+  "service": "observability",
+  "port": 8080,
+  "installed": true,
+  "contractVersion": "v1",
+  "version": "0.1.0",
+  "requires": [],
+  "callbacks": [],
+  "permissions": [
+    "observability.instance.create",
+    "observability.instance.read",
+    "observability.instance.manage",
+    "observability.instance.write",
+    "observability.instance.delete",
+    "observability.monitor.create",
+    "observability.monitor.read",
+    "observability.monitor.manage",
+    "observability.monitor.discover",
+    "observability.monitor.write",
+    "observability.monitor.delete",
+    "observability.connection.resolve",
+    "observability.connection.probe",
+    "observability.connection.use",
+    "observability.server.read",
+    "observability.server.collect",
+    "observability.database.read",
+    "observability.database.collect",
+    "observability.middleware.read",
+    "observability.middleware.collect",
+    "observability.application.read",
+    "observability.application.collect",
+    "observability.probe.create",
+    "observability.probe.read",
+    "observability.probe.manage",
+    "observability.probe.delete",
+    "observability.server.gpu",
+    "observability.instance.usage",
+    "observability.instance.cost"
+  ],
+  "menus": [
+    {
+      "path": "overview",
+      "label": "监控概览",
+      "order": 1,
+      "any": [
+        "observability.monitor.read",
+        "observability.probe.read"
+      ]
+    },
+    {
+      "path": "infrastructure",
+      "label": "基础设施",
+      "order": 2,
+      "any": [
+        "observability.monitor.read",
+        "observability.monitor.create",
+        "observability.monitor.manage"
+      ]
+    },
+    {
+      "path": "availability",
+      "label": "域名与可用性",
+      "order": 3,
+      "any": [
+        "observability.probe.read",
+        "observability.probe.create",
+        "observability.probe.manage"
+      ]
+    },
+    {
+      "path": "models",
+      "label": "模型观测",
+      "order": 4,
+      "any": [
+        "observability.server.gpu",
+        "observability.instance.usage",
+        "observability.monitor.read"
+      ]
+    },
+    {
+      "path": "instances",
+      "label": "监控管理",
+      "order": 5,
+      "any": [
+        "observability.instance.read",
+        "observability.instance.create",
+        "observability.instance.manage"
+      ]
+    }
+  ],
+  "health": {
+    "live": "/healthz",
+    "ready": "/readyz"
+  }
+}
