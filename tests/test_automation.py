@@ -2,7 +2,7 @@
 import unittest
 from client import *
 from test_asset import grant,allow_types,AS,server
-from ssh_fixture import LabHost,image,node
+from ssh_fixture import LabHost,image,node,redeliver
 
 AUTO='/api/automation/v1/'
 
@@ -102,6 +102,10 @@ class Automation(unittest.TestCase):
         wait_for(lambda: any(m['status']=='sent' for m in u.get(url)['notices']))
         wait_for(lambda:any(v['action']=='policy.block' and v['result']=='denied' for v in a.get('audit?request_id='+trace)['items']))
         self.assertTrue(any(v['request_id']==job['request_id'] for v in a.get('nodes/'+self.node+'/jobs')))
+        redeliver('automation',job['id'])
+        wait_for(lambda: any(v['action']=='dispatch.claim' and v['result']=='denied' for v in a.get('audit?request_id='+job['request_id'])['items']))
+        for h in (h1,h2):
+            self.assertEqual(['inspect-health','inspect-space'],h.received())
         a.delete('bindings/'+access)
         u.post(AUTO+'preview',self.plan(h1,h2),status=403)
         print('T03 standard job',job['request_id'],'blocked',trace)
@@ -134,5 +138,50 @@ class Automation(unittest.TestCase):
         self.wait(path,['denied'])
         self.assertFalse(h2.received())
         print('T03 post-queue revocation',job['request_id'])
+
+    def test_frozen_collection(self):
+        h1,h2=self.hosts()
+        self.allow_second();self.template(['health'])
+        u,a,g=self.u,self.a,self.g
+        col=u.post(AS+'collections',dict(name='动态',group_id=g,state='active',mode='dynamic',filter={'kind':'server'}))['id']
+        grant(a,g,col,'collection','automation.collection.use')
+        path,job=self.submit(h1,h2,collection_id=col,approve=False)
+        extra=u.post(AS+'servers',server(g))['id']
+        self.approve(path,job['digest'])
+        row=self.wait(path,['succeeded'])
+        self.assertEqual(2,len(row['steps']))
+        self.assertNotIn(extra,str(row))
+        path,job=self.submit(h1,approve=False)
+        grant(a,g,h1.server,'server','asset.server.update')
+        u.put(AS+'servers/'+h1.server,{**h1.record,'revision':1,'name':'已变更'})
+        self.approve(path,job['digest'])
+        self.wait(path,['denied'])
+        self.assertEqual(['inspect-health'],h1.received())
+
+    def test_timeout_and_interruption(self):
+        h1,h2=self.hosts(delay=12)
+        self.allow_second();self.template(['health'])
+        for interrupt in (True,False):
+            url,job=self.submit(h2,h1,timeout_seconds=16 if interrupt else 2)
+            if interrupt:
+                wait_for(lambda: len(h2.received())==1)
+                self.u.post(url+'/cancel',{})
+            row=self.wait(url,['unknown'])
+            self.assertEqual('unknown',row['steps'][0]['state'])
+            self.assertEqual('skipped',row['steps'][1]['state'])
+            self.assertEqual([],h1.received())
+            self.assertEqual('unknown',DEPLOY.sql(f"SELECT state FROM platform.dispatch WHERE job_id='{job['id']}'"))
+            print('T03 result unknown, stopped next batch',job['request_id'])
+            # The old test host must be destroyed before the test administrator
+            # may release its synthetic allocation. Do not overwrite business history.
+            h2.close()
+            DEPLOY.sql(f"""UPDATE platform.dispatch SET state='verified_closed',failure='fixture_destroyed'
+                WHERE module='automation' AND state='unknown' AND job_id='{job['id']}';""")
+            self.assertEqual('unknown',self.u.get(url)['state'])
+            if interrupt:
+                h2=LabHost(self,self.a,self.u,self.g,delay=12)
+                grant(self.a,self.g,h2.account,'account','automation.account.read','automation.account.use','automation.account.approve')
+                grant(self.a,self.g,h2.server,'server','automation.server.read','automation.server.approve','automation.server.execute')
+                node(self.a,'ops',[h1.server,h2.server])
 
 if __name__=='__main__':unittest.main(verbosity=2)

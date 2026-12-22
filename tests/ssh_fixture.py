@@ -79,6 +79,27 @@ class LabHost:
         subprocess.run(['docker','rm','-f',self.name],capture_output=True)
 
 
+def redeliver(module,job):
+    import json
+    import uuid
+    from d0 import POSTGRES,LOCAL,go_environment
+    from shared import credentials
+    from bootstrap import Bootstrap
+    job=str(uuid.UUID(job))
+    assert module in ('automation','delivery')
+    raw=DEPLOY.sql(f"""SELECT json_build_object('pool',pool,'offer',json_build_object(
+       'module',module,'job_id',job_id,'node_id',node_id,'delegation_id',delegation_id,'request_id',request_id))
+       FROM platform.dispatch WHERE module='{module}' AND job_id='{job}' AND state='succeeded'""")
+    payload=json.loads(raw)
+    b=Bootstrap(DEPLOY.where,['platform','rabbitmq'])
+    payload['broker']=credentials(b)[1]['platform']
+    tool=LOCAL/'tools/redeliver'
+    run('go','build','-trimpath','-buildvcs=false','-o',tool,'./tests/redeliver',env=go_environment())
+    run('docker','run','-i','--rm','--read-only','--network',DEPLOY.name+'_broker','--cap-drop=ALL',
+        '-v',str(b.root/'rabbitmq/ca.crt')+':/run/secrets/ca.crt:ro','-v',str(tool)+':/replay:ro',
+        '--entrypoint','/replay',POSTGRES,stdin=json.dumps(payload).encode(),quiet=True)
+
+
 def node(a,pool,targets,capacity=1):
     who,caps={'ops':('ops-worker',['ssh-inspection']),'build':('build-runner',['native-package']),
               'release':('release-runner',['release-package'])}[pool]
