@@ -1,0 +1,111 @@
+{
+  "id": "asset",
+  "label": "资产与配置",
+  "order": 1,
+  "service": "asset",
+  "port": 8080,
+  "installed": true,
+  "contractVersion": "v1",
+  "version": "0.1.0",
+  "requires": [],
+  "callbacks": [],
+  "permissions": [
+    "asset.server.create",
+    "asset.server.read",
+    "asset.server.update",
+    "asset.server.delete",
+    "asset.server.transfer",
+    "asset.database.create",
+    "asset.database.read",
+    "asset.database.update",
+    "asset.database.delete",
+    "asset.database.transfer",
+    "asset.middleware.create",
+    "asset.middleware.read",
+    "asset.middleware.update",
+    "asset.middleware.delete",
+    "asset.middleware.transfer",
+    "asset.application.create",
+    "asset.application.read",
+    "asset.application.update",
+    "asset.application.delete",
+    "asset.application.transfer",
+    "asset.collection.create",
+    "asset.collection.read",
+    "asset.collection.update",
+    "asset.collection.delete",
+    "asset.collection.transfer",
+    "asset.business.create",
+    "asset.business.read",
+    "asset.business.update",
+    "asset.business.delete",
+    "asset.business.transfer",
+    "asset.account.create",
+    "asset.account.read",
+    "asset.account.update",
+    "asset.account.delete",
+    "asset.account.transfer",
+    "asset.environment.create",
+    "asset.environment.read",
+    "asset.environment.update",
+    "asset.environment.delete",
+    "asset.environment.transfer"
+  ],
+  "menus": [
+    {
+      "path": "inventory",
+      "label": "资产台账",
+      "order": 1,
+      "any": [
+        "asset.server.read",
+        "asset.server.create",
+        "asset.database.read",
+        "asset.database.create",
+        "asset.application.read",
+        "asset.application.create",
+        "asset.middleware.read",
+        "asset.middleware.create"
+      ]
+    },
+    {
+      "path": "business",
+      "label": "业务系统",
+      "order": 2,
+      "any": [
+        "asset.business.create",
+        "asset.business.read"
+      ]
+    },
+    {
+      "path": "collections",
+      "label": "资源集合",
+      "order": 3,
+      "any": [
+        "asset.collection.read",
+        "asset.collection.create"
+      ]
+    },
+    {
+      "path": "accounts",
+      "label": "账号关联",
+      "order": 4,
+      "any": [
+        "asset.account.read",
+        "asset.account.create"
+      ]
+    },
+    {
+      "path": "environments",
+      "label": "环境",
+      "order": 5,
+      "any": [
+        "asset.environment.read",
+        "asset.environment.create"
+      ]
+    }
+  ],
+  "health": {
+    "live": "/healthz",
+    "ready": "/readyz"
+  }
+}
