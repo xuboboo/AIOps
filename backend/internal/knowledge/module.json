@@ -1,0 +1,41 @@
+{
+  "id": "knowledge",
+  "label": "知识库",
+  "order": 7,
+  "service": "knowledge",
+  "port": 8080,
+  "installed": true,
+  "contractVersion": "v1",
+  "version": "0.1.0",
+  "requires": [],
+  "callbacks": [],
+  "permissions": [
+    "knowledge.library.create",
+    "knowledge.library.read",
+    "knowledge.library.write",
+    "knowledge.library.manage",
+    "knowledge.library.download",
+    "knowledge.library.model",
+    "knowledge.library.delete",
+    "knowledge.library.transfer",
+    "knowledge.connection.resolve",
+    "knowledge.connection.probe",
+    "knowledge.connection.use"
+  ],
+  "menus": [
+    {
+      "path": "home",
+      "label": "知识空间",
+      "order": 1,
+      "any": [
+        "knowledge.library.read",
+        "knowledge.library.create",
+        "knowledge.library.write"
+      ]
+    }
+  ],
+  "health": {
+    "live": "/healthz",
+    "ready": "/readyz"
+  }
+}
