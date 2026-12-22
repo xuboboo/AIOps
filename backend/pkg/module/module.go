@@ -209,6 +209,9 @@ func (s *Server) deliver(cfg Runtime) bool {
 				body["occurred_at"] = ev["occurred_at"].(time.Time).UTC()
 				r.System("audit/events", body, nil)
 				sent = true
+			} else if ev["destination"] == "event" {
+				r.publish(ev)
+				sent = true
 			}
 		}()
 		if sent {
