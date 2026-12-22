@@ -1,0 +1,291 @@
+{
+  "schema": 1,
+  "archive": "aiops-platform-planning-docs",
+  "package_type": "planning-and-task-documents-only",
+  "contains_code": false,
+  "contains_git_history": false,
+  "source": {
+    "branch": "basic",
+    "head": "35bd7ff0e95db32528b019780e63b7383e026e57",
+    "working_tree_included": true
+  },
+  "document_count": 28,
+  "planning_or_contract_documents": 14,
+  "task_documents": 14,
+  "metadata_files": 2,
+  "total_zip_file_entries": 30,
+  "document_bytes": 129199,
+  "excluded": [
+    "all source code, tests, migrations, API schemas, frontend assets and deployment scripts",
+    "old V2 architecture documents and historical change/audit/validation records",
+    "old multi-tenant isolation document",
+    "T06 working review drafts that still contain legacy tenant assumptions"
+  ],
+  "tenant_content_gate": {
+    "forbidden_patterns": [
+      "tenantctx",
+      "tenant_id",
+      "tenant-id",
+      "tenantid",
+      "multi-tenant / multi_tenant / multitenant",
+      "standalone English word tenant"
+    ],
+    "forbidden_matches": 0,
+    "allowed_context": "Chinese term 租户 appears only in explicit single-organization exclusion or legacy-cleanup statements",
+    "allowed_line_count": 5
+  },
+  "tenant_term_review": [
+    {
+      "file": "docs/basic-v1-plan.md",
+      "line": 5,
+      "text": "目标：单实例、单组织、多用户组、多角色、细粒度资源授权。首个里程碑是管理员能建组、按资源授权、验证访问、撤权并查到审计记录。不建设租户管理、租户切换或独立组织树。"
+    },
+    {
+      "file": "docs/basic-v1-plan.md",
+      "line": 13,
+      "text": "| B01 新建基线 | 无 | 统一单组织契约，清理旧租户代码、文件及旧迁移依赖，建立独立空库初始化 | 身份、令牌、存储、事件均无租户维度，空库可重复部署 |"
+    },
+    {
+      "file": "docs/basic-v1.md",
+      "line": 22,
+      "text": "- 单组织全新安装，不使用隐式默认租户，不导入旧数据。首版本地认证，后续优先 LDAP/AD，再按需接入 OIDC、CAS。"
+    },
+    {
+      "file": "docs/basic-v1.md",
+      "line": 43,
+      "text": "个人资料、偏好、改密及个人 Token 放在头像菜单。联系方式归用户管理。不设租户管理、租户切换或独立组织架构。业务模块按授权范围校验资源访问。通知路由、模板、排班、升级及静默归告警管理；Agent 和 Skill 归智能运维；审批流程归业务模块；SSH 配置下发、版本与回滚归自动化运维；指标字典归可观测性。不单设通用字典与开关中心。"
+    },
+    {
+      "file": "docs/tasks/T00-v1-review.md",
+      "line": 37,
+      "text": "1. T00 核心：先分离旧项目改动，列提交白名单及干净检出构建测试；建立唯一契约索引及资源/动作词典。按 01–06、07–10、11–12 顺序补实现、迁移和实库负例。阶段出口：四模块适配差异有迁移表，十二类无未决公共语义，运行配置无 .env、无旧租户依赖，所有关键拒绝路径自动化通过。候选 v1.0.0-alpha.1，不作为正式联调版。"
+    }
+  ],
+  "local_markdown_links_missing": 0,
+  "documents": [
+    {
+      "path": "docs/basic-v1-plan.md",
+      "category": "planning_or_contract",
+      "bytes": 6237,
+      "sha256": "369afc19b8152d64a8c480272200571df902f12f16e41c7b74142b18750a7c3e",
+      "git_state": "modified",
+      "heading": "Platform · Basic V1.0 实施计划"
+    },
+    {
+      "path": "docs/basic-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 4175,
+      "sha256": "33b1a0a12c767584c9d9ed7186945c539f313c50c8e4fc77a94f36485e7d91d6",
+      "git_state": "tracked_unchanged",
+      "heading": "AIOps 平台基础能力建设 · Basic V1.0"
+    },
+    {
+      "path": "docs/module-contract-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 7368,
+      "sha256": "d62a529bd987c5aed37057522aa5bd4d6e8fe2b2946cfbfc4da9c8fad478b3cb",
+      "git_state": "tracked_unchanged",
+      "heading": "平台模块接入规范 v1"
+    },
+    {
+      "path": "docs/basic-business-audit-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 1979,
+      "sha256": "c3470093286f6f610a7e835c09ee56c9379b8857f0710cff6b3a2624018510e4",
+      "git_state": "tracked_unchanged",
+      "heading": "统一业务审计接收契约 v1"
+    },
+    {
+      "path": "docs/basic-catalog-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 6056,
+      "sha256": "e58cbc8dd58909b3756519898c730e968b9b55607407183aeddb1a5505ba0716",
+      "git_state": "tracked_unchanged",
+      "heading": "T00 模块目录与正式授权契约 v1"
+    },
+    {
+      "path": "docs/basic-connections-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 3332,
+      "sha256": "9e428a752266400745728286a60e2fb855b1def306a58ca9e64e2ccc2a637f86",
+      "git_state": "tracked_unchanged",
+      "heading": "B08 PostgreSQL 数据源接入与验收"
+    },
+    {
+      "path": "docs/basic-delegation-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 7950,
+      "sha256": "401b3fdc1f71348c00fdb3d0cca98252bfd37015ea4931c86c82527a39bc7452",
+      "git_state": "tracked_unchanged",
+      "heading": "后台委托授权与动态资源授权契约 v1"
+    },
+    {
+      "path": "docs/basic-identity-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 2580,
+      "sha256": "c80a84b225f20801783c35472acff5cc6ea592ab18343a656f6a1e0f0754a77d",
+      "git_state": "tracked_unchanged",
+      "heading": "Platform 服务身份与凭据引用 v1"
+    },
+    {
+      "path": "docs/basic-observability-contract-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 1877,
+      "sha256": "a865bf222b621d8ae6364936ca8a389563986f423e79f9a77e1749518f0b14ad",
+      "git_state": "tracked_unchanged",
+      "heading": "Observability 公共接入契约 v1"
+    },
+    {
+      "path": "docs/basic-service-identity-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 2879,
+      "sha256": "08229be1bd1ff87bdfd699083ca0ff523c9ea420f6e1722841ef8acbbb769798",
+      "git_state": "tracked_unchanged",
+      "heading": "服务身份与 mTLS 契约 v1"
+    },
+    {
+      "path": "docs/aiops-data-contract-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 3488,
+      "sha256": "fd01ddd6650802d84f25a709faad69cd0a8c3ad53bd3369422f9cbb8c19f09c5",
+      "git_state": "untracked",
+      "heading": "智能运维 V1 · 证据与故障轮次契约（提案）"
+    },
+    {
+      "path": "docs/aiops-intelligent-analysis-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 3301,
+      "sha256": "828dda755da1146a90687199ba77b57d6f0a6f32b40e8751b305d643bc6c6d95",
+      "git_state": "untracked",
+      "heading": "智能运维 V1 · 从告警到可核验的分析"
+    },
+    {
+      "path": "docs/aiops-evaluation-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 5187,
+      "sha256": "b4f70fbc5e50fec1249f15c059e48b24767ede05ee6d513c437074616f72ffb6",
+      "git_state": "untracked",
+      "heading": "智能运维 V1 · AI 效果评估与工具验证"
+    },
+    {
+      "path": "docs/delivery-design-v1.md",
+      "category": "planning_or_contract",
+      "bytes": 1725,
+      "sha256": "530e00cc80fab7b769376ca376442c8d467d7e7b490c60fcc63a461b4301231f",
+      "git_state": "untracked",
+      "heading": "交付中心设计记录：项目、构建与触发"
+    },
+    {
+      "path": "docs/tasks/README.md",
+      "category": "task",
+      "bytes": 3456,
+      "sha256": "eec7f61fb8bd293f0a4950532b565d19a7f6a6764a9d9c6c3af833a682efc060",
+      "git_state": "untracked",
+      "heading": "并行任务总表"
+    },
+    {
+      "path": "docs/tasks/T00-platform.md",
+      "category": "task",
+      "bytes": 18857,
+      "sha256": "e86bf9346586bbaaabb7aedb9fe2a8d1efb9fa698db2082f6946a9e3be85446c",
+      "git_state": "tracked_unchanged",
+      "heading": "T00 基础平台交接（原任务）"
+    },
+    {
+      "path": "docs/tasks/T00-v1-review.md",
+      "category": "task",
+      "bytes": 11914,
+      "sha256": "e72bec8f5d7d1a976fe2e755203fe1850ad854708f43589a2b001923104cb6d4",
+      "git_state": "tracked_unchanged",
+      "heading": "T00 Platform V1.0 收敛评审与交付台账（待决策，不是发布公告）"
+    },
+    {
+      "path": "docs/tasks/T01-asset.md",
+      "category": "task",
+      "bytes": 2794,
+      "sha256": "87ebf8ba65174d25af69bf1e880849af408278fbace0006d8c500113c7d2730c",
+      "git_state": "modified",
+      "heading": "T01 资产与配置管理"
+    },
+    {
+      "path": "docs/tasks/T02-observability.md",
+      "category": "task",
+      "bytes": 2876,
+      "sha256": "f5f5161ab3a4bdd1b42bcbb4a59a7793215fb985359eb5faf117f60f620a8752",
+      "git_state": "untracked",
+      "heading": "T02 可观测性与监控"
+    },
+    {
+      "path": "docs/tasks/T03-automation.md",
+      "category": "task",
+      "bytes": 2843,
+      "sha256": "bbbe441356db06c0ae5baa01df7e3853f4492986ae5b4b170f69fc6313a13957",
+      "git_state": "untracked",
+      "heading": "T03 自动化运维"
+    },
+    {
+      "path": "docs/tasks/T04-delivery.md",
+      "category": "task",
+      "bytes": 4065,
+      "sha256": "6a6c41521968523b9a5d3ba7f38d81688424e05996bc740a0d80792c9dd691fb",
+      "git_state": "untracked",
+      "heading": "T04 持续集成与交付"
+    },
+    {
+      "path": "docs/tasks/T05-alert.md",
+      "category": "task",
+      "bytes": 1729,
+      "sha256": "dfe1e4e879f2c0e59994ad4c0b6b4424e568c3ccc23eb405cd9f51d890af480a",
+      "git_state": "untracked",
+      "heading": "T05 告警与事件管理"
+    },
+    {
+      "path": "docs/tasks/T06-D-data-security.md",
+      "category": "task",
+      "bytes": 8473,
+      "sha256": "c84efe9015f1c30c0504ca736c3cc96f3fe1207bb157e9d00291d00643c15062",
+      "git_state": "untracked",
+      "heading": "T06-D · AI 数据脱敏与模型外发控制任务书"
+    },
+    {
+      "path": "docs/tasks/T06-aiops.md",
+      "category": "task",
+      "bytes": 4548,
+      "sha256": "49f0adea2cf4d89059c7820770caa6eaca755b34d36cfc4e0e64d40507bc8ad3",
+      "git_state": "untracked",
+      "heading": "T06 智能运维"
+    },
+    {
+      "path": "docs/tasks/T07-knowledge.md",
+      "category": "task",
+      "bytes": 1732,
+      "sha256": "edb5f31bfc78d91406d33f6de67a0477c901c81fdf856b57f730660a0690e3ba",
+      "git_state": "untracked",
+      "heading": "T07 知识库管理"
+    },
+    {
+      "path": "docs/tasks/T08-itsm.md",
+      "category": "task",
+      "bytes": 1732,
+      "sha256": "af21efa9978e16a425fe74d895333ccedf1228f5a06f924e30858be20fdc60b8",
+      "git_state": "untracked",
+      "heading": "T08 工单与流程管理"
+    },
+    {
+      "path": "docs/tasks/T09-integration.md",
+      "category": "task",
+      "bytes": 3861,
+      "sha256": "3fbf6b89bf16c41538f56dfd96c258633e968d5ed056b6b056d16551144c0ade",
+      "git_state": "untracked",
+      "heading": "T09 全平台集成与验收"
+    },
+    {
+      "path": "docs/tasks/parallel-development.md",
+      "category": "task",
+      "bytes": 2185,
+      "sha256": "6442ab0c687f75cdb4d184e1da2afef6127cd66761f51a74df7ffa910a789280",
+      "git_state": "untracked",
+      "heading": "并行开发规则"
+    }
+  ]
+}
