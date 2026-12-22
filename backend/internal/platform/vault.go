@@ -86,7 +86,7 @@ func (s *Server) credentialRoutes() {
 		}
 		c.Bind(&v)
 		id := strings.TrimPrefix(v.Reference, "vault:")
-		Require(IsID(id) && safeName.MatchString(v.Consumer), "凭据引用无效")
+		Require(IsID(id) && safeName.MatchString(v.Consumer) && !strings.HasPrefix(v.Consumer, "hook-"), "凭据引用无效")
 		c.Resource = id
 		return c.TX(func() any {
 			Permit(validGroup(c, v.Group))
