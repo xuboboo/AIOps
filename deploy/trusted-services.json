@@ -1,0 +1,4 @@
+{
+ "asset": 8080, "observability": 8080, "automation": 8080, "delivery": 8080,
+ "alert": 8080, "aiops": 8080, "knowledge": 8080, "itsm": 8080, "bastion": 8080
+}

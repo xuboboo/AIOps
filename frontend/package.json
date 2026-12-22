@@ -1,0 +1,28 @@
+{
+  "name": "aiops-console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "type-check": "vue-tsc --noEmit",
+    "build": "npm run type-check && vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lucide/vue": "1.95.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "dompurify": "3.5.2",
+    "marked": "18.4.4",
+    "vue": "3.5.48",
+    "vue-router": "4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@vitejs/plugin-vue": "6.1.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.5",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.4.4"
+  }
+}
