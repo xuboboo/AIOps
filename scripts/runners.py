@@ -33,8 +33,7 @@ def networks(d,config,images):
     for who,(pool,module,routes) in d.workers.items():
         seg='runner-'+pool
         config['networks'][seg]={'internal':True}
-        for dest in ('platform','rabbitmq',module):
-            config['services'][dest]['networks'].append(seg)
+        config['services'][module]['networks'].append(seg)
         config['services'][who]=service(images[who]['image'],networks=[seg],cap_drop=['ALL'],
                  volumes=[f'./secrets/{who}:/run/secrets:ro'], read_only=True, pull_policy='never',
                  tmpfs=['/tmp:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532'])

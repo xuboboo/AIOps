@@ -134,14 +134,15 @@ log.console.level = warning
     for src,dest,pattern in LINKS:
         link(src+'.v1','inbox.'+dest,pattern)
     (folder/'definitions.json').write_text(json.dumps(definitions),encoding='utf-8')
-    config['services']['rabbitmq']=service(RABBIT,networks=['broker'],mem_limit='550m',hostname='rabbitmq',
+    config['services']['rabbitmq']=service(RABBIT,networks=['broker','runner-ops','runner-build','runner-release'],mem_limit='550m',hostname='rabbitmq',
         pids_limit=520,environment={'RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS':'+S 2:2 +sbwt none +sbwtdcpu none +sbwtdio none'},
         volumes=['messages:/var/lib/rabbitmq','./secrets/rabbitmq:/run/secrets:ro',
                  './secrets/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro'],
         healthcheck={'test':['CMD','rabbitmq-diagnostics','-q','ping'],'interval':'20s','timeout':'8s','retries':6})
     for name in d.actors:
         if name in STORE:config['services'][name]['networks'].append('storage')
-        if name in EVENTS or name in POOLS:config['services'][name]['networks'].append('broker')
+        if (name in EVENTS or name in POOLS) and 'broker' not in config['services'][name]['networks']:
+            config['services'][name]['networks'].append('broker')
 
 
 def mc_shell(d,script,quiet=True):

@@ -110,10 +110,17 @@ exec /usr/local/bin/docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/bo
                  healthcheck={'test':['CMD','pg_isready','-U','postgres'], 'interval':'3s','timeout':'3s','retries':20})
     config = {'services': {'postgres': pg}, 'volumes': {'database': {}},
               'networks': {'data': {'internal': True}, 'control': {'internal': True}, 'ingress': {}}}
+    # Predeclare private execution segments on the core once. Adding a module
+    # later must not restart the identity service or change its image.
+    isolated=['runner-ops','runner-build','runner-release','session']
+    for segment in isolated+['broker']:
+        config['networks'][segment]={'internal':True}
     for name, image in images.items():
         gateway = name == 'gateway'
         mounts = [f'./secrets/{name}:/run/secrets:ro']
         nets = ['ingress', 'control'] if gateway else ['control', 'data']
+        if name=='platform':
+            nets+=['broker']+isolated
         svc = service(image['image'], networks=nets, volumes=mounts, cap_drop=['ALL'],
                       read_only=True, tmpfs=['/tmp:rw,noexec,nosuid,nodev,size=32m'], pull_policy='never')
         if gateway:

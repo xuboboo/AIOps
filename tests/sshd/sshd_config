@@ -2,7 +2,7 @@ Port 2222
 HostKey /run/ssh_host_ed25519_key
 PidFile /run/sshd.pid
 TrustedUserCAKeys /lab/ca.pub
-AuthorizedPrincipalsFile /lab/%u.principal
+AuthorizedPrincipalsFile /run/trusted/%u.principal
 AuthorizedKeysFile none
 AuthenticationMethods publickey
 PasswordAuthentication no
@@ -19,4 +19,4 @@ X11Forwarding no
 MaxAuthTries 2
 MaxSessions 1
 ForceCommand /usr/local/bin/inspect
-LogLevel DEBUG1
+LogLevel VERBOSE

@@ -2,6 +2,10 @@
 set -eu
 cp /lab/hostkey /run/ssh_host_ed25519_key
 chmod 600 /run/ssh_host_ed25519_key
+chmod 0755 /run
+mkdir -m 0755 /run/trusted
+cp /lab/*.principal /run/trusted/
+chmod 0644 /run/trusted/*.principal
 touch /run/received
 chmod 0622 /run/received
 exec /usr/sbin/sshd -D -e
