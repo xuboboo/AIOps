@@ -187,6 +187,7 @@ func Configure(s *Server) {
 		return out
 	})
 	s.Callback("POST /hooks/alert/ingest", "source.receive", ingest)
+	s.API("GET", "evidence", "incident.evidence", evidence)
 	s.API("GET", "incidents", "incident.list", list)
 	s.API("GET", "incidents/{id}", "incident.read", detail)
 	s.API("POST", "incidents/{id}/actions", "incident.action", disposition)

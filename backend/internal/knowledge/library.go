@@ -146,6 +146,7 @@ func list(r *Request) any {
 			continue
 		}
 		if r.Query("business_id") != "" {
+			Require(IsID(r.Query("business_id")), "业务标识无效")
 			var biz Record
 			r.Read("asset", "/businesses/"+r.Query("business_id"), &biz)
 			if !r.Exists("SELECT 1 FROM library_links WHERE library_id=$1 AND business_id=$2", v.ID, biz.ID) {
@@ -250,6 +251,7 @@ func Configure(s *Server) {
 	s.API("POST", "libraries/{id}/folders", "folder.create", folder)
 	s.API("PUT", "libraries/{id}/folders/{folder}", "folder.update", folder)
 	s.API("GET", "search", "library.search", search)
+	s.API("GET", "libraries/{id}/documents/{doc}/location", "document.locate", locate)
 	documentRoutes(s)
 }
 func asOf(r *Request) time.Time {

@@ -85,6 +85,8 @@ class Alert(unittest.TestCase):
         cutoff=iso()
         deliver(src,secret,[sig(5)])
         deliver(src,secret,[sig(2,7)])
+        snap=agent.get(A+'evidence?'+urllib.parse.urlencode({'target_id':target,'from':start(0),'until':cutoff,'as_of':cutoff}))
+        self.assertEqual([eid],[s['episode_id'] for s in snap['items']])
         live=agent.get(path)
         self.assertNotEqual(eid,live['episode']['id'])
         self.assertEqual(2,len(live['episodes']))

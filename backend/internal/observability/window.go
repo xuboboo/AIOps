@@ -66,7 +66,7 @@ func decode(body []byte, m Record, metric string, lo, hi int64) map[int64]float6
 			}
 			ms := int64(math.Round(stamp * 1000))
 			v, err := strconv.ParseFloat(raw, 64)
-			if ms < lo || ms > hi || err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			if ms < lo || ms >= hi || err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 				continue
 			}
 			if _, ok := values[ms]; ok {
@@ -95,7 +95,7 @@ func window(r *Request) any {
 		result["status"] = m.State
 		return result
 	}
-	if _, ok := r.At(m, cutoff); !ok {
+	if prior, ok := r.At(m, cutoff); !ok || prior.State != "active" || prior.Group != m.Group || prior.Data["instance_id"] != m.Data["instance_id"] {
 		result["status"] = "unconfigured"
 		return result
 	}
@@ -121,7 +121,7 @@ func window(r *Request) any {
 		result["as_of"] = cutoff
 	}
 	records := r.Rows(`SELECT sample_ms,value_digest,available_at FROM windows WHERE monitor_id=$1 AND metric=$2
- AND sample_ms BETWEEN $3 AND $4 AND available_at<=$5 ORDER BY sample_ms`, m.ID, metric, start.UnixMilli(), end.UnixMilli(), cutoff)
+ AND sample_ms >= $3 AND sample_ms < $4 AND available_at<=$5 ORDER BY sample_ms`, m.ID, metric, start.UnixMilli(), end.UnixMilli(), cutoff)
 	out := []M{}
 	gaps := []M{}
 	prev := start

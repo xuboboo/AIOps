@@ -53,6 +53,8 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(v1,w.get(doc)['version']['text'])
         w.post(doc+'/rebuild')
         self.assertEqual(3,w.get(q)['items'][0]['position'])
+        self.assertEqual(marker,w.get(doc+'/location?version=1&line=3')['excerpt'])
+        w.get(doc+'/location?version=1&line=55',status=404)
         w.delete(doc)
         w.get(doc+'?version=1',status=404)
         self.assertEqual(0,w.get(q)['total'])
