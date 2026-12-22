@@ -27,6 +27,7 @@ func sortedItems(items []Item) []Item {
 }
 
 type job struct {
+	Triggers                                                     bool
 	ID, Group, Service, Peer, FP, Subject, Session, Job, Version string
 	Items                                                        []Item
 	Expires                                                      time.Time
@@ -34,13 +35,14 @@ type job struct {
 
 func liveJob(c *C, id string, downstream bool) job {
 	var j job
-	err := c.Row(`SELECT d.id,d.group_id,d.service_id,s.name,d.cert_fingerprint,d.subject,d.session_id,d.job_id,d.template_version,d.items,d.expires_at
+	err := c.Row(`SELECT d.id,d.group_id,d.service_id,s.name,d.cert_fingerprint,d.subject,d.session_id,d.job_id,d.template_version,d.items,d.expires_at,d.allows_triggers
    FROM delegations d JOIN services s ON s.id=d.service_id AND s.enabled
    JOIN users u ON u.id=d.subject AND u.enabled JOIN sessions ss ON ss.id=d.session_id AND ss.revoked_at IS NULL
    JOIN service_identities i ON i.cert_fingerprint=d.cert_fingerprint AND i.revoked_at IS NULL
    JOIN available_modules m ON m.id=s.name AND m.enabled
-   WHERE d.id=$1 AND d.expires_at>now() AND d.revoked_at IS NULL AND now() BETWEEN i.not_before AND i.expires_at`, id).
-		Scan(&j.ID, &j.Group, &j.Service, &j.Peer, &j.FP, &j.Subject, &j.Session, &j.Job, &j.Version, &j.Items, &j.Expires)
+   WHERE d.id=$1 AND d.expires_at>now() AND d.revoked_at IS NULL AND now() BETWEEN i.not_before AND i.expires_at
+ AND (d.parent_id IS NULL OR EXISTS(SELECT 1 FROM delegations prev WHERE prev.id=d.parent_id AND prev.revoked_at IS NULL AND prev.allows_triggers AND prev.expires_at>now()))`, id).
+		Scan(&j.ID, &j.Group, &j.Service, &j.Peer, &j.FP, &j.Subject, &j.Session, &j.Job, &j.Version, &j.Items, &j.Expires, &j.Triggers)
 	if err != nil {
 		unauthOnMissing(err)
 	}
@@ -71,13 +73,13 @@ func createDelegation(c *C) any {
 		if c.Exists("SELECT 1 FROM delegations WHERE service_id=$1 AND job_id=$2", c.Service, v.Job) {
 			Must(c.Row("SELECT id FROM delegations WHERE service_id=$1 AND job_id=$2 AND subject=$3", c.Service, v.Job, c.Subject).Scan(&id))
 			j := liveJob(c, id, false)
-			Check(j.Version == v.Version && slices.Equal(j.Items, v.Items), "作业范围或版本不能变更")
+			Check(j.Version == v.Version && j.Triggers == v.Triggers && slices.Equal(j.Items, v.Items), "作业范围或版本不能变更")
 			return j.result(c)
 		}
 		d := joint(c, v.Items, "")
 		id = NewID()
-		c.Exec(`INSERT INTO delegations(id,service_id,cert_fingerprint,subject,session_id,group_id,job_id,template_version,items,request_id,expires_at)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, id, c.Service, c.FP, c.Subject, c.Session, d.Group, v.Job, v.Version, v.Items, c.ID, Now().Add(time.Duration(v.TTL)*time.Second))
+		c.Exec(`INSERT INTO delegations(id,service_id,cert_fingerprint,subject,session_id,group_id,job_id,template_version,items,request_id,expires_at,allows_triggers)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, id, c.Service, c.FP, c.Subject, c.Session, d.Group, v.Job, v.Version, v.Items, c.ID, Now().Add(time.Duration(v.TTL)*time.Second), v.Triggers)
 		c.Resource = id
 		c.Status = 201
 		audit(c, "allowed")
@@ -116,6 +118,7 @@ func validateDelegation(c *C) any {
 	})
 }
 func (s *Server) delegationRoutes() {
+	s.internal("delegations/{id}/derive", serviceRequired, "delegation.derive", derive)
 	s.internal("delegations", serviceUser, "delegation.create", createDelegation)
 	s.internal("delegations/{id}/authorize", serviceRequired, "delegation.authorize", validateDelegation)
 	s.internal("delegations/{id}/tokens", serviceRequired, "delegation.tokens", validateDelegation)

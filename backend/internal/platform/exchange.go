@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -21,6 +22,12 @@ import (
 func authorizeAccess(c *C, a Access) {
 	Require(IsID(a.Group) && len(a.Items) <= 500, "需要授权组和范围")
 	Permit(c.Exists("SELECT 1 FROM service_groups WHERE service_id=$1 AND group_id=$2", c.Service, a.Group))
+	if a.Delegation != "" {
+		Permit(a.Token == nil && c.Bearer() == "" && IsID(a.Delegation))
+		j := liveJob(c, a.Delegation, false)
+		Permit(j.Group == a.Group && a.Job == j.Job && a.Version == j.Version && slices.Equal(sortedItems(a.Items), j.Items))
+		return
+	}
 	if a.Token == nil {
 		userAuth(c)
 		joint(c, a.Items, a.Group)

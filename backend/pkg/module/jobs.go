@@ -20,6 +20,18 @@ func (r *Request) Delegate(manifest p.Manifest, group string) Authority {
 	Permit(d.Allow && d.Subject == r.Subject && d.Group == group && IsID(d.ID))
 	return Authority{manifest, d.ID, d.Subject, group, r.ID}
 }
+func (r *Request) Derive(parent Authority, id string) Authority {
+	m := parent.Manifest
+	m.Job = id
+	m.Triggers = false
+	m.TTL = 3600
+	var d p.Delegation
+	r.System("delegations/"+parent.Delegation+"/derive", m, &d)
+	Permit(d.Allow && d.Subject == parent.Subject && d.Group == parent.Group && d.Receipt != "")
+	r.Identity.Receipt = d.Receipt
+	r.Subject = d.Subject
+	return Authority{m, d.ID, d.Subject, d.Group, r.ID}
+}
 func (r *Request) Authorize(a Authority) {
 	var d p.Delegation
 	r.System("delegations/"+a.Delegation+"/authorize", a.Manifest, &d)

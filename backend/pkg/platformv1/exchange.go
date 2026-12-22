@@ -3,9 +3,12 @@ package platformv1
 // Access contains an optional collection token scope plus the remaining
 // resources required by the requested operation. All use the same group.
 type Access struct {
-	Group string `json:"group_id"`
-	Token *Item  `json:"token,omitempty"`
-	Items []Item `json:"items"`
+	Delegation string `json:"delegation_id,omitempty"`
+	Job        string `json:"job_id,omitempty"`
+	Version    string `json:"template_version,omitempty"`
+	Group      string `json:"group_id"`
+	Token      *Item  `json:"token,omitempty"`
+	Items      []Item `json:"items"`
 }
 type Exchange struct {
 	Access

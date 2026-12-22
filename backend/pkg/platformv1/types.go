@@ -21,10 +21,11 @@ type Resource struct {
 	Target string `json:"target_group_id,omitempty"`
 }
 type Manifest struct {
-	Job     string `json:"job_id"`
-	Version string `json:"template_version"`
-	Items   []Item `json:"items"`
-	TTL     int    `json:"expires_seconds,omitempty"`
+	Job      string `json:"job_id"`
+	Version  string `json:"template_version"`
+	Items    []Item `json:"items"`
+	TTL      int    `json:"expires_seconds,omitempty"`
+	Triggers bool   `json:"allows_triggers,omitempty"`
 }
 type Grant struct {
 	Manifest
@@ -32,6 +33,7 @@ type Grant struct {
 	Target   Item   `json:"target,omitempty"`
 }
 type Delegation struct {
+	Receipt string `json:"receipt,omitempty"`
 	ID      string `json:"delegation_id"`
 	Group   string `json:"group_id"`
 	Subject string `json:"subject"`
