@@ -107,7 +107,7 @@ onMounted(async()=>{
    if(!groups.value.some(g=>g.id===row.group_id)){notify('缺少该组的分析权限','error');return}
    group.value=row.group_id;mode.value=q.build?'build':'job'
    await change()
-   question.value=q.build?'请排查这次构建失败的原因。':'请解读本次作业的执行结果。'
+   question.value=q.build?'请排查这次构建失败的原因。':'请解读本次作业的检查结果。'
    scope.value={id,...row}
   })
  }else if(q.incident||q.monitor||q.business||q.target){
