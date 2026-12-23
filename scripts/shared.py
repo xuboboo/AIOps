@@ -16,6 +16,10 @@ SOURCES = {
     'minio':'v0.0.0-20260212201848-7aac2a2c5b7c',
     'mc':'v0.0.0-20250813083541-7394ce0dd2a8',
 }
+SOURCE_SUMS = {
+    'minio':'h1:/qdoYujxF5MBLDMVLeiYJ/7fBa1HikX39Dvzb9Ji8pA=',
+    'mc':'h1:9tuRE4iEaDkuxatxe7pddYYh1SX5mT0/D0haofZFeTY=',
+}
 STORE = ['knowledge','itsm','delivery','bastion']
 RETIRED_STORE = ['automation','session-gateway','build-runner','release-runner','ops-worker']
 EVENTS = ['asset','alert','itsm','automation','delivery','platform']
@@ -31,14 +35,19 @@ def tooling():
     for tool,version in SOURCES.items():
         path = tools/tool
         signature = tools/(tool+'.version')
-        build_key=version+' '+go_environment()['GOTOOLCHAIN']+' '
+        lock = ROOT/'deploy/upstream'/tool
+        modfile = lock.with_suffix('.mod')
+        checksum = lock.with_suffix('.sum')
+        dependencies = sha(modfile.read_bytes() + b'\x00' + checksum.read_bytes())
+        build_key=version+' '+go_environment()['GOTOOLCHAIN']+' '+dependencies+' '
         if not path.exists() or not signature.exists() or signature.read_text()!=build_key+sha(path.read_bytes()):
             print('Building upstream',tool,version,flush=True)
             env = go_environment()
             module = json.loads(run('go','mod','download','-json',f'github.com/minio/{tool}@{version}',env=env,quiet=True))
-            if module['Version']!=version or not module['Sum'].startswith('h1:'):
+            if module['Version']!=version or module['Sum'] != SOURCE_SUMS[tool]:
                 raise RuntimeError("unverified source")
-            run('go','build','-trimpath','-buildvcs=false','-ldflags=-s -w','-o',path,'.',cwd=module['Dir'],env=env,timeout=2400)
+            run('go','build','-mod=readonly','-modfile='+str(modfile),'-trimpath',
+                '-buildvcs=false','-ldflags=-s -w','-o',path,'.',cwd=module['Dir'],env=env,timeout=2400)
             signature.write_text(build_key+sha(path.read_bytes()))
     stage=LOCAL/'build/minio'
     (stage/'data').mkdir(parents=True,exist_ok=True)
