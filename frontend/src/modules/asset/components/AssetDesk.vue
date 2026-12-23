@@ -2,6 +2,7 @@
 import {ref,computed,onMounted} from 'vue'
 import {useRoute} from 'vue-router'
 import {Plus,RefreshCw,Search,Upload,Download,Copy,History} from '@lucide/vue'
+import {selectResource} from '../../operations'
 import PageHeader from '../../../components/platform/PageHeader.vue'
 import Modal from '../../../components/platform/Modal.vue'
 import Empty from '../../../components/platform/Empty.vue'
@@ -130,6 +131,7 @@ onMounted(async()=>{await load();if(route.query.id&&props.page==='inventory')saf
  <td><span class="tag" :class="{ok:v.state==='active'}">{{stateLabel[v.state]}}</span></td><td>{{stamp(v.updated_at)}}</td>
  <td><button v-if="permitted(v,'update')&&!['accounts','environments'].includes(page)" class="link" @click="edit(v)">编辑</button>
  <button v-if="page==='inventory'" class="link" @click="showHistory(v)">历史</button>
+ <button v-if="auth.user?.admin" class="link" @click="selectResource(v)">授权</button>
  <button v-if="permitted(v,'delete')" class="link red" @click="drop(v)">移除</button><button v-else-if="page!=='inventory'" class="link" @click="show(v)">详情</button></td></tr></tbody>
  </table></div>
  <Empty v-else :title="loading?'正在读取…':page==='environments'?'没有自定义环境':'暂无可见记录'"/>
