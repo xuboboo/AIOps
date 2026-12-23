@@ -45,7 +45,7 @@ def start_prom(a,g):
          'basic_auth_users':{'observer':bcrypt.hashpw(secret.encode(),bcrypt.gensalt(10)).decode()}}
     private(folder/'web.yml',yaml.safe_dump(web))
     private(folder/'prometheus.yml',yaml.safe_dump({'global':{'scrape_interval':'15s'},'scrape_configs':[]}))
-    run('docker','run','-d','--rm','--name',name,'--network',DEPLOY.name+'_control','--network-alias',label,
+    run('docker','run','-d',*fixture_options(),'--name',name,'--network',DEPLOY.name+'_control','--network-alias',label,
         '--read-only','--tmpfs','/tsdb:rw,noexec,size=160m','--cap-drop=ALL','--security-opt=no-new-privileges',
         '--memory','256m','--cpus','0.7','--user','65534','-v',str(BINARY)+':/prometheus:ro',
         '-v',str(folder)+':/etc/tls:ro','--entrypoint','/prometheus',POSTGRES,'--web.enable-remote-write-receiver',

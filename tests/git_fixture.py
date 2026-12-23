@@ -1,6 +1,6 @@
 """A local, TLS-only, read-only Git mirror. No developer credentials or public repository."""
 import subprocess
-from client import DEPLOY,STORE,password,uid,wait_for,ROOT
+from client import DEPLOY,STORE,password,uid,wait_for,ROOT,fixture_options
 from d0 import run,build_binary,LOCAL
 from bootstrap import private,cert
 from test_asset import grant
@@ -48,7 +48,7 @@ def mirror(test,a,g):
     secret=password()
     private(STORE/host/'key',secret)
     tool=build_binary('git-mirror')
-    run('docker','run','--rm','-d','--name',name,'--network',DEPLOY.name+'_control','--network-alias',host,
+    run('docker','run',*fixture_options(),'-d','--name',name,'--network',DEPLOY.name+'_control','--network-alias',host,
         '--user','65532:65532','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','128m',
         '-v',str(STORE/host)+':/run/secrets:ro','-v',str(repo/'.git')+':/mirror:ro','-v',str(tool)+':/mirror-service:ro',
         '--entrypoint','/mirror-service',GOLANG,quiet=True)

@@ -4,7 +4,7 @@ import hashlib
 import subprocess
 import time
 
-from client import DEPLOY,ROOT,uid
+from client import DEPLOY,ROOT,uid,fixture_options
 from d0 import run
 from bootstrap import private,protect
 from test_asset import AS,server
@@ -47,7 +47,7 @@ class LabHost:
         private(path/'hostkey',hostkey)
         private(path/(username+'.principal'),principal+'\n')
         private(path/'delay',str(delay))
-        run('docker','run','-d','--rm','--name',self.name,'--network',DEPLOY.name+'_'+network,
+        run('docker','run','-d',*fixture_options(),'--name',self.name,'--network',DEPLOY.name+'_'+network,
             '--read-only','--pids-limit','40','--memory','64m','--security-opt','no-new-privileges',
             '-v',str(path)+':/lab:ro','--tmpfs','/run:rw,nosuid,noexec,nodev,size=1m',
             '--tmpfs','/srv/exchange/files:rw,nosuid,noexec,nodev,size=1m',

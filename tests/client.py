@@ -20,6 +20,14 @@ BASE = "https://127.0.0.1:14443"
 API = "/api/v1/"
 
 
+def fixture_options():
+    if DEPLOY.name=='aiops-demo':
+        return ['--label','aiops.scenario=aiops-demo']
+    if DEPLOY.name=='aiops-check':
+        return ['--rm']
+    raise RuntimeError('Only isolated demo or acceptance systems are supported')
+
+
 def uid():
     return str(uuid.uuid4())
 
