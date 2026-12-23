@@ -17,7 +17,7 @@ const updated=ref(''),busy=ref(false),errors=ref<string[]>([]),auditFailed=ref(f
 const shortcuts=[
  {to:'/org/members',icon:UsersRound,text:'管理成员',desc:'添加同事并分配所属组'},
  {to:'/org/roles',icon:KeyRound,text:'配置授权',desc:'选择组、允许的操作与资源'},
- {to:'/system',icon:Boxes,text:'查看模块',desc:'检查服务状态与依赖'}
+ {to:'/system',icon:Boxes,text:'进入业务模块',desc:'开通入口或进入业务页面'}
 ]
 function routeFor(id:string){const n=auth.nav.find(m=>m.module===id);return n?'/'+n.module+'/'+n.path:''}
 const healthy=computed(()=>status.value?.modules.filter((m:Row)=>m.state==='ready').length)
@@ -44,7 +44,7 @@ async function reload(){
   updated.value=new Date().toLocaleTimeString('zh-CN',{hour12:false})
  }catch(e){report(e)}finally{busy.value=false}
 }
-const labels:Record<string,string>={'auth.login':'登录平台','auth.refresh':'续期会话','auth.logout':'退出登录','role.create':'新增角色','binding.create':'授予组权限','group.create':'新建组织分组','binding.revoke':'撤销组授权','server.create':'登记服务器','user.create':'新增成员','settings.update':'更新通用设置','policy.update':'修改首次读取策略','module.toggle':'切换模块状态'}
+const labels:Record<string,string>={'auth.login':'登录平台','auth.refresh':'续期会话','auth.logout':'退出登录','role.create':'新增角色','binding.create':'授予组权限','group.create':'新建组织分组','binding.revoke':'撤销组授权','server.create':'登记服务器','user.create':'新增成员','settings.update':'更新通用设置','policy.update':'修改首次读取策略','module.toggle':'切换模块状态','group.open_modules':'开通业务入口'}
 onMounted(reload)
 </script>
 <template>
@@ -54,8 +54,8 @@ onMounted(reload)
 </PageHeader>
 <div class="warning" v-if="errors.length">部分数据不可用（{{errors.join('、')}}），请检查模块或稍后刷新。</div>
 <div class="card onboard" v-if="newOrg&&auth.user?.admin">
- <div class="block-head"><div><h2>开始使用 AIOps</h2><p>业务模块按组开放。为成员配置首读策略和操作范围后，可在左侧访问对应模块。</p></div>
- <router-link to="/org/roles" class="btn primary">配置业务权限 <ArrowRight/></router-link></div>
+ <div class="block-head"><div><h2>开始使用 AIOps</h2><p>先为所在组开通业务入口。完成后，左侧就能进入资产台账、知识库、工单等业务页面。</p></div>
+ <router-link to="/system?open=all" class="btn primary">开通业务入口 <ArrowRight/></router-link></div>
  <div class="quick-grid"><router-link v-for="item in shortcuts" :key="item.to" :to="item.to">
  <span class="tile"><component :is="item.icon"/></span><span><strong>{{item.text}}</strong><small>{{item.desc}}</small></span><ChevronRight/></router-link></div>
 </div>
@@ -90,7 +90,7 @@ onMounted(reload)
   <header class="block-head"><h2 class="inline"><Activity/>模块运行状态</h2><router-link to="/system" class="inline">详情 <ArrowRight/></router-link></header>
   <template v-if="status?.modules?.length">
    <div class="capacity"><b>{{healthy}}<small> / {{status.modules.length}}</small></b><span>模块就绪</span><div class="bar"><i v-for="m in status.modules" :key="m.id" :class="m.state"></i></div></div>
-   <div class="list-item" v-for="m in status.modules" :key="m.id"><span>{{m.label}}</span><span :class="['status',m.state]"><i/>{{m.state==='ready'?'就绪':m.state==='disabled'?'已停用':'不可用'}}</span></div>
+   <div class="list-item" v-for="m in status.modules" :key="m.id"><router-link :to="m.state==='ready'?(routeFor(m.id)||'/system?open='+m.id):'/system'" class="inline">{{m.label}}<ChevronRight/></router-link><span :class="['status',m.state]"><i/>{{m.state==='ready'?(routeFor(m.id)?'进入':'开通入口'):m.state==='disabled'?'已停用':'不可用'}}</span></div>
   </template>
   <Empty v-else :title="status?'尚未安装业务模块':busy?'正在读取':'数据不可用'" :error="!busy&&!status"/>
  </section>

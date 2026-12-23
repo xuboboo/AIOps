@@ -1,11 +1,21 @@
 <script setup lang="ts">
-import {ref,onMounted} from 'vue'
-import {Database,RefreshCw,Network,Boxes,Plus} from '@lucide/vue'
+import {ref,onMounted,computed,watch} from 'vue'
+import {useRoute,useRouter} from 'vue-router'
+import ModuleAccess from './ModuleAccess.vue'
+import {guides,landing,starter} from '../modules/guide'
+import {Database,RefreshCw,Network,Boxes,Plus,ArrowRight,KeyRound} from '@lucide/vue'
 import PageHeader from '../components/platform/PageHeader.vue'
 import Empty from '../components/platform/Empty.vue'
 import Modal from '../components/platform/Modal.vue'
 import {auth,api,safe,post,put,sync,stamp,type Row} from '../api/platformV1'
 const status=ref<Row>(),catalog=ref<Row>(),nodes=ref<Row[]>([]),tab=ref('modules'),busy=ref(false),error=ref(false),form=ref<Row>()
+const route=useRoute(),router=useRouter(),target=ref('')
+const modules=computed<Row[]>(()=> (catalog.value?.catalog.manifest||[]).map((m:Row)=>({...m,...status.value?.modules.find((s:Row)=>s.id===m.id)})).filter((m:Row)=>m.state).sort((a:Row,b:Row)=>a.order-b.order))
+const pending=computed(()=>modules.value.filter(m=>m.state==='ready'&&!landing(m.id)&&starter(m).length))
+function closeAccess(){
+ target.value=''
+ if(route.query.open)router.replace('/system')
+}
 const jobs=ref<Row[]>(),node=ref<Row>()
 const inspect=(n:Row)=>safe(async()=>{jobs.value=await api('nodes/'+n.id+'/jobs');node.value=n})
 const edit=(n:Row)=>form.value={id:n.id,targets:n.targets.join(','),region:n.region,capabilities:n.capabilities.join(','),capacity:n.capacity}
@@ -29,10 +39,15 @@ function register(){safe(async()=>{
  else await post('nodes',data)
  form.value=undefined;await load()
 })}
-onMounted(load)
+function fromLink(){
+ const id=route.query.open
+ if(id==='all'||modules.value.some(m=>m.id===id&&m.state==='ready'))target.value=String(id)
+}
+watch(()=>route.query.open,fromLink)
+onMounted(async()=>{await load();fromLink()})
 </script>
 <template>
-<PageHeader title="系统管理" description="查看当前部署、模块依赖与执行节点状态。"><button :disabled="busy" @click="load"><RefreshCw/>刷新</button></PageHeader>
+<PageHeader title="系统管理" description="从这里进入业务模块、配置组权限或管理执行节点。"><button v-if="modules.some(m=>m.state==='ready')" class="primary" @click="target='all'"><KeyRound/>开通业务入口</button><button :disabled="busy" @click="load"><RefreshCw/>刷新</button></PageHeader>
 <Empty v-if="error" error/>
 <template v-else-if="status&&catalog">
  <div class="grid third">
@@ -42,10 +57,19 @@ onMounted(load)
  </div>
  <nav class="tabs mt"><button v-for="t in [['modules','模块管理'],['nodes','执行节点']]" :key="t[0]" :class="{active:tab===t[0]}" @click="tab=t[0]">{{t[1]}}</button></nav>
  <section class="card" v-if="tab==='modules'">
-  <div class="table-wrap" v-if="status.modules.length"><table><thead><tr><th>模块</th><th>版本</th><th>必需依赖</th><th>运行健康</th><th>操作</th></tr></thead>
-   <tbody><tr v-for="m in status.modules" :key="m.id"><td><strong>{{m.label}}</strong><small>{{m.id}}</small></td><td>{{catalog.catalog.manifest.find((v:Row)=>v.id===m.id)?.version}}</td>
-    <td>{{['platform',...m.requires].join('、')}}</td>
+  <header class="block-head" v-if="modules.length"><div><h2>业务模块</h2><p class="muted">{{modules.filter(m=>landing(m.id)).length}} / {{modules.length}} 个模块已向你开放{{pending.length?'。服务就绪后，还需要为所在组开通业务入口。':'。点击模块名称进入业务页面。'}}</p></div>
+   <router-link class="btn" to="/org/roles?tab=grants">管理组授权</router-link></header>
+  <div class="table-wrap" v-if="status.modules.length"><table><thead><tr><th>模块</th><th>可以做什么</th><th>服务状态</th><th>业务入口</th><th>服务管理</th></tr></thead>
+   <tbody><tr v-for="m in modules" :key="m.id"><td>
+     <router-link v-if="landing(m.id)&&m.state==='ready'" :to="landing(m.id)"><strong>{{m.label}}</strong></router-link>
+     <button class="link" v-else-if="m.state==='ready'&&starter(m).length" @click="target=m.id"><strong>{{m.label}}</strong></button>
+     <strong v-else>{{m.label}}</strong><small>{{m.id}} · v{{m.version}}</small></td>
+    <td>{{guides[m.id]?.first||m.label}}<small>依赖 {{['platform',...m.requires].join('、')}}</small></td>
     <td><span class="tag" :class="{ok:m.state==='ready',bad:m.state==='unavailable'}">{{states[m.state]}}</span></td>
+    <td><span v-if="m.state!=='ready'" class="muted">{{m.enabled?'请检查服务':'请先启用'}}</span>
+     <router-link v-else-if="landing(m.id)" class="inline" :to="landing(m.id)">进入模块 <ArrowRight/></router-link>
+     <button v-else-if="starter(m).length" @click="target=m.id">开通入口</button>
+     <router-link v-else to="/org/roles">配置权限</router-link></td>
     <td><button class="link" @click="toggle(m)">{{m.enabled?'停用':'启用'}}</button></td></tr></tbody></table></div>
   <Empty v-else title="尚未安装业务模块"/>
  </section>
@@ -58,6 +82,7 @@ onMounted(load)
   <Empty v-else hint="请先为专用执行角色部署服务身份。"/>
  </section>
 </template>
+<ModuleAccess v-if="target" :target="target" :modules="modules" @close="closeAccess"/>
 <Modal v-if="node&&jobs" :title="node.name+' · 任务摘要'" readonly wide @close="node=undefined">
  <div class="stack">
   <p>{{node.region}} · {{node.targets.length}} 个允许目标 · 最近 100 项任务</p>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {computed,onMounted,ref} from 'vue'
+import {useRoute} from 'vue-router'
+const startTab=String(useRoute().query.tab)
 import {Plus,Link,ShieldCheck,KeyRound} from '@lucide/vue'
 import {api,put,post,remove,auth,safe,sync,short,copy,type Row} from '../api/platformV1'
 import Modal from '../components/platform/Modal.vue'
@@ -7,7 +9,7 @@ import Empty from '../components/platform/Empty.vue'
 import CheckList from '../components/platform/CheckList.vue'
 const props=defineProps<{groups:Row[]}>()
 const roles=ref<Row[]>([]),bindings=ref<Row[]>([]),policies=ref<Row[]>([]),permissions=ref<Row[]>([]),resources=ref<Row[]>([]),services=ref<Row[]>([]),modules=ref<Row[]>([]),conns=ref<Row[]>([])
-const dialog=ref(''),form=ref<Row>({}),busy=ref(false),tab=ref('roles'),failure=ref(false),scopeGroup=ref('')
+const dialog=ref(''),form=ref<Row>({}),busy=ref(false),tab=ref(['scope','grants','policies'].includes(startTab)?startTab:'roles'),failure=ref(false),scopeGroup=ref('')
 const types=computed(()=>['group',...new Set(resources.value.map(r=>r.resource_type)),...(conns.value.length?['connection']:[])])
 const eligible=computed(()=>props.groups.filter(g=>g.enabled))
 const selectedRole=computed(()=>roles.value.find(v=>v.id===form.value.role_id))

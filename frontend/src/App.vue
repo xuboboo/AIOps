@@ -2,6 +2,7 @@
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {LayoutDashboard,MonitorCog,BookOpenText,FolderGit2,Bot,PanelsTopLeft,ScrollText,Activity,Server,Shield,Terminal,Settings2,Building2,Unplug,ShieldCheck,SlidersHorizontal,ChevronsUpDown,LogOut,PanelLeftClose,PanelLeftOpen,CheckCircle2,AlertCircle,X,ChevronRight,UserRound,Menu,Search,Command,KeyRound} from '@lucide/vue'
+import {guides} from './modules/guide'
 import Brand from './components/platform/Brand.vue'
 import Modal from './components/platform/Modal.vue'
 import {auth,bootstrap,logout,safe,sync,toast} from './api/platformV1'
@@ -60,6 +61,8 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
    <template v-if="entries.length"><div class="nav-section">业务模块</div>
    <router-link v-for="entry in entries" :key="entry.url" :to="entry.url" :title="entry.label" class="nav-link" :class="{active:current?.module_label===entry.label}"><component :is="entry.icon"/><span>{{entry.label}}</span></router-link></template>
    <template v-if="auth.user.admin">
+    <template v-if="!entries.length"><div class="nav-section">业务模块</div>
+     <router-link to="/system?open=all" class="nav-link" title="开通业务入口"><KeyRound/><span>开通业务入口</span></router-link></template>
     <div class="nav-section">平台设置</div>
     <router-link v-for="section in settings" :key="section.url" class="nav-link" :title="section.label" :to="section.url" :class="{active:section.url.includes('/org/')&&route.path.startsWith('/org/')}"><component :is="section.icon"/><span>{{section.label}}</span></router-link>
    </template>
@@ -87,6 +90,11 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
   <div class="content">
    <p v-if="auth.user.settings.body.maintenance" class="warning">维护模式已开启，普通用户暂时无法访问</p>
    <nav v-if="pages.length>1" class="tabs"><router-link v-for="p in pages" :key="p.path" :to="'/'+p.module+'/'+p.path">{{p.label}}</router-link></nav>
+   <details v-if="current&&guides[current.module]" :key="current.module" class="module-help">
+    <summary>如何使用{{current.module_label}} · {{guides[current.module].first}}</summary>
+    <ol><li v-for="step in guides[current.module].steps" :key="step">{{step}}</li></ol>
+    <router-link v-if="auth.user.admin" to="/org/roles?tab=grants">按组和资源管理权限</router-link>
+   </details>
    <router-view v-if="allowed" :key="route.path"/>
   </div>
  </main>
@@ -97,3 +105,9 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
 </div>
 <div v-if="toast" class="toast" :class="toast.kind" role="status"><component :is="toast.kind==='ok'?CheckCircle2:AlertCircle"/><span>{{toast.text}}<small v-if="toast.trace">请求编号 {{toast.trace}}</small></span><button class="icon" @click="toast=null" aria-label="收起通知"><X/></button></div>
 </template>
+<style scoped>
+.module-help{margin:0 0 16px;font-size:13px;color:var(--muted);line-height:1.8}
+.module-help summary{cursor:pointer;color:var(--primary);width:fit-content}
+.module-help[open]{padding:13px 18px;background:var(--paper);border:1px solid var(--edge);border-radius:10px}
+.module-help ol{padding-left:20px;margin:6px 0}
+</style>
