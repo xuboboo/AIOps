@@ -104,6 +104,11 @@ func (s *Server) identityRoutes() {
 	})
 	s.api("GET", "me", loginRequired, "user.profile", func(c *C) any {
 		m := c.One("SELECT id,username,display_name,admin,contact,prefs FROM users WHERE id=$1", c.Subject)
+		// Administrative setup links are separate from authorized business navigation.
+		if c.Admin {
+			m["admin_modules"] = c.Rows(`SELECT id,manifest->>'label' AS label,enabled FROM available_modules
+			 WHERE (manifest->>'installed')::boolean ORDER BY (manifest->>'order')::int,id`)
+		}
 		m["groups"] = c.Rows(`SELECT g.id,g.name,g.kind,g.leader=$1 AS leads FROM groups g JOIN access_member a ON a.group_id=g.id WHERE a.user_id=$1 AND g.enabled ORDER BY g.name`, c.Subject)
 		m["company"] = c.One("SELECT * FROM company")
 		m["settings"] = c.One("SELECT version,body FROM platform_settings ORDER BY version DESC LIMIT 1")

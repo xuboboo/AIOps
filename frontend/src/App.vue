@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
-import {LayoutDashboard,MonitorCog,BookOpenText,FolderGit2,Bot,PanelsTopLeft,ScrollText,Activity,Server,Shield,Terminal,Settings2,Building2,Unplug,ShieldCheck,SlidersHorizontal,ChevronsUpDown,LogOut,PanelLeftClose,PanelLeftOpen,CheckCircle2,AlertCircle,X,ChevronRight,UserRound,Menu,Search,Command,KeyRound} from '@lucide/vue'
-import {guides} from './modules/guide'
+import {LayoutDashboard,MonitorCog,BookOpenText,FolderGit2,Bot,PanelsTopLeft,ScrollText,Activity,Server,Shield,Terminal,Settings2,Building2,Unplug,ShieldCheck,SlidersHorizontal,ChevronsUpDown,LogOut,PanelLeftClose,PanelLeftOpen,CheckCircle2,AlertCircle,X,ChevronRight,UserRound,Menu,Search,Command,KeyRound,LockKeyhole} from '@lucide/vue'
+import {guides,landing,blockedPage} from './modules/guide'
 import Brand from './components/platform/Brand.vue'
 import Modal from './components/platform/Modal.vue'
 import {auth,bootstrap,logout,safe,sync,toast} from './api/platformV1'
@@ -16,10 +16,18 @@ const settings=[
  {url:'/connections',label:'连接管理',icon:Unplug},{url:'/security',label:'安全与审计',icon:ShieldCheck},
  {url:'/system',label:'系统管理',icon:SlidersHorizontal}
 ]
-const entries=computed(()=>auth.nav.map(n=>({url:'/'+n.module+'/'+n.path,label:n.module_label,icon:icons[n.module]||Shield})).filter((entry,i,all)=>all.findIndex(e=>e.label===entry.label)===i))
+const entries=computed(()=>{
+ const authorized=auth.nav.map(n=>({id:n.module,label:n.module_label,enabled:true})).filter((e,i,all)=>all.findIndex(n=>n.id===e.id)===i)
+ const modules=auth.user?.admin&&auth.user.admin_modules?auth.user.admin_modules:authorized
+ return modules.map(m=>{
+  const path=landing(m.id)
+  return {url:path||'/system?open='+m.id,label:m.label,icon:icons[m.id]||Shield,locked:!path,enabled:m.enabled}
+ })
+})
 const links=computed(()=>[
  {url:'/',label:'工作台',icon:LayoutDashboard},
  ...auth.nav.map(n=>({url:'/'+n.module+'/'+n.path,label:n.module_label+' · '+n.label,icon:icons[n.module]||Shield})),
+ ...entries.value.filter(e=>e.locked).map(e=>({...e,label:e.label+(e.enabled?' · 开通入口':' · 已停用')})),
  ...(auth.user?.admin?settings:[]),
  {url:'/profile',label:'个人资料',icon:UserRound}
 ].filter(it=>it.label.toLowerCase().includes(q.value.toLowerCase())))
@@ -32,7 +40,7 @@ function navigate(url:string){close();router.push(url)}
 async function check(){
  if(!auth.user||document.hidden)return
  await safe(sync)
- if(!allowed.value)await router.replace('/')
+ if(!allowed.value)await router.replace(blockedPage(route.path))
 }
 function key(e:KeyboardEvent){
  if(e.key==='Escape')close()
@@ -42,7 +50,7 @@ watch(()=>route.fullPath,close)
 let timer=0
 onMounted(async()=>{
  await bootstrap()
- if(auth.user&&!allowed.value)router.replace('/')
+ if(auth.user&&!allowed.value)router.replace(blockedPage(route.path))
  window.addEventListener('keydown',key)
  document.addEventListener('visibilitychange',check)
  timer=window.setInterval(check,30000)
@@ -51,7 +59,7 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
 </script>
 <template>
 <div v-if="auth.checking" class="loading">正在连接 AIOps…</div>
-<Login v-else-if="!auth.user" @success="router.replace(allowed?route.fullPath:'/')"/>
+<Login v-else-if="!auth.user" @success="router.replace(allowed?route.fullPath:blockedPage(route.path))"/>
 <div class="shell" v-else :class="{collapsed,expanded:mobileOpen}" @click="menu=false">
  <div class="shade" @click="close"></div>
  <aside class="sidebar">
@@ -59,10 +67,9 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
   <nav>
    <router-link to="/" class="nav-link" title="工作台"><LayoutDashboard/><span>工作台</span></router-link>
    <template v-if="entries.length"><div class="nav-section">业务模块</div>
-   <router-link v-for="entry in entries" :key="entry.url" :to="entry.url" :title="entry.label" class="nav-link" :class="{active:current?.module_label===entry.label}"><component :is="entry.icon"/><span>{{entry.label}}</span></router-link></template>
+   <router-link v-for="entry in entries" :key="entry.url" :to="entry.url" :title="entry.label" class="nav-link" :class="{active:current?.module_label===entry.label}"><component :is="entry.icon"/><span>{{entry.label}}</span><span v-if="entry.locked" class="unlock" :title="entry.enabled?'点击开通业务入口':'服务已停用'"><LockKeyhole v-if="entry.enabled"/><span v-else>停用</span></span></router-link></template>
    <template v-if="auth.user.admin">
-    <template v-if="!entries.length"><div class="nav-section">业务模块</div>
-     <router-link to="/system?open=all" class="nav-link" title="开通业务入口"><KeyRound/><span>开通业务入口</span></router-link></template>
+
     <div class="nav-section">平台设置</div>
     <router-link v-for="section in settings" :key="section.url" class="nav-link" :title="section.label" :to="section.url" :class="{active:section.url.includes('/org/')&&route.path.startsWith('/org/')}"><component :is="section.icon"/><span>{{section.label}}</span></router-link>
    </template>
@@ -106,6 +113,9 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
 <div v-if="toast" class="toast" :class="toast.kind" role="status"><component :is="toast.kind==='ok'?CheckCircle2:AlertCircle"/><span>{{toast.text}}<small v-if="toast.trace">请求编号 {{toast.trace}}</small></span><button class="icon" @click="toast=null" aria-label="收起通知"><X/></button></div>
 </template>
 <style scoped>
+.unlock{margin-left:auto;display:flex;color:#99b1cb;font-size:11px}
+.nav-link .unlock svg.lucide{width:13px;height:13px}
+@media(min-width:801px) and (max-height:930px){.sidebar .nav-link{min-height:34px;padding:6px 13px;margin:1px 0}.sidebar .nav-section{margin:14px 14px 7px}}
 .module-help{margin:0 0 16px;font-size:13px;color:var(--muted);line-height:1.8}
 .module-help summary{cursor:pointer;color:var(--primary);width:fit-content}
 .module-help[open]{padding:13px 18px;background:var(--paper);border:1px solid var(--edge);border-radius:10px}

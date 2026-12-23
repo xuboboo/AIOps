@@ -4,7 +4,7 @@ export type Page<T=Row> = {items:T[],total:number,page:number,page_size:number}
 export type Entry = {module:string,module_label:string,path:string,label:string}
 export type User = {
   id:string,username:string,display_name:string,admin:boolean,groups:Row[],company:Row,
-  contact:string,prefs:Row,settings:{body:Row,version:number}
+  contact:string,prefs:Row,admin_modules?:Row[],settings:{body:Row,version:number}
 }
 export const auth = reactive({
   user:null as User|null, nav:[] as Entry[], access:[] as Row[],

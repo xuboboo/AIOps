@@ -2,6 +2,7 @@
 import {computed,onMounted,ref} from 'vue'
 import {ArrowUpRight,ArrowRight,Server,TriangleAlert,Activity,BookOpenText,ClipboardList,Workflow,ShieldCheck,RefreshCw,Boxes,UsersRound,KeyRound,ChevronRight,Check,Clock3,Radio} from '@lucide/vue'
 import {api,auth,base,stamp,sync,report,type Row} from '../api/platformV1'
+import {landing} from '../modules/guide'
 import PageHeader from '../components/platform/PageHeader.vue'
 import Empty from '../components/platform/Empty.vue'
 const cards=[
@@ -19,7 +20,7 @@ const shortcuts=[
  {to:'/org/roles',icon:KeyRound,text:'配置授权',desc:'选择组、允许的操作与资源'},
  {to:'/system',icon:Boxes,text:'进入业务模块',desc:'开通入口或进入业务页面'}
 ]
-function routeFor(id:string){const n=auth.nav.find(m=>m.module===id);return n?'/'+n.module+'/'+n.path:''}
+const routeFor=(id:string)=>landing(id)
 const healthy=computed(()=>status.value?.modules.filter((m:Row)=>m.state==='ready').length)
 const newOrg=computed(()=>!auth.nav.length)
 async function reload(){

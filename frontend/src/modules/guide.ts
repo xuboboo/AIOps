@@ -31,9 +31,18 @@ export const guides:Record<string,Guide>={
   '在「访问策略」点击「新建策略」。获得申请权限后从「运维访问」提交申请，按批准的范围和时段连接。']}
 }
 export function landing(id:string,first=false){
+ if(!first)first=!auth.access.some(a=>a.permission.startsWith(id+'.')&&a.permission.endsWith('.read'))
  const entries=auth.nav.filter(n=>n.module===id)
  const entry=(first&&entries.find(n=>n.path===guides[id]?.path))||entries[0]
  return entry?'/'+id+'/'+entry.path:''
+}
+export function blockedPage(path:string){
+ const id=path.split('/')[1]
+ if(auth.user?.admin&&auth.user.admin_modules?.some(m=>m.id===id)){
+  if(landing(id))return '/org/roles?tab=grants'
+  return '/system?open='+id
+ }
+ return '/'
 }
 export function starter(m:Row):string[]{
  if(!guides[m.id])return []

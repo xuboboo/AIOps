@@ -1,5 +1,6 @@
 import {createApp,defineAsyncComponent} from 'vue'
 import {createRouter,createWebHistory} from 'vue-router'
+import {blockedPage} from './modules/guide'
 import App from './App.vue'
 import Overview from './platform/Overview.vue'
 import Org from './platform/Org.vue'
@@ -32,6 +33,6 @@ router.beforeEach(async to=>{
  if(!auth.user)return true
  try{await sync()}catch(e){report(e);if(to.path!=='/')return '/'}
  if(to.meta.admin&&!auth.user?.admin)return '/'
- if(to.meta.business&&!auth.nav.some(n=>'/'+n.module+'/'+n.path===to.path))return '/'
+ if(to.meta.business&&!auth.nav.some(n=>'/'+n.module+'/'+n.path===to.path))return blockedPage(to.path)
 })
 createApp(App).use(router).mount('#app')
