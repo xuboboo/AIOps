@@ -1,4 +1,5 @@
 """Upgrade just the D0 admin console and its matching platform service in place."""
+
 import argparse
 import json
 import os
@@ -21,7 +22,9 @@ def target(port):
         if binding == [f"127.0.0.1:{port}:443"]:
             matches.append(path.parent.name)
     if len(matches) != 1:
-        raise RuntimeError(f"Expected exactly one existing .local/aiops*/compose.json on port {port}, found {len(matches)}. Run from the original deployment checkout.")
+        raise RuntimeError(
+            f"Expected exactly one existing .local/aiops*/compose.json on port {port}, found {len(matches)}. Run from the original deployment checkout."
+        )
     return Deployment(matches[0])
 
 
@@ -34,8 +37,12 @@ def replace_file(path, contents):
 
 def probe(d, port):
     ctx = ssl.create_default_context(cafile=str(d.where / "secrets/ca/tls.crt"))
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
-    with opener.open(f"https://127.0.0.1:{port}/api/v1/auth/options", timeout=10) as res:
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)
+    )
+    with opener.open(
+        f"https://127.0.0.1:{port}/api/v1/auth/options", timeout=10
+    ) as res:
         if res.status != 200 or "renewable" not in json.load(res):
             raise RuntimeError("Console did not respond")
 
@@ -49,7 +56,10 @@ def upgrade(port):
         if config["services"][key]["image"] != records[key]["image"]:
             raise RuntimeError("Compose and image lock disagree. No changes made.")
     probe(d, port)
-    print(f"Updating {d.name} at 127.0.0.1:{port}, retaining all volumes, users, service scopes and module settings.", flush=True)
+    print(
+        f"Updating {d.name} at 127.0.0.1:{port}, retaining all volumes, users, service scopes and module settings.",
+        flush=True,
+    )
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not (ROOT / "frontend/node_modules").is_dir():
         run(npm, "--prefix", "frontend", "ci")
@@ -61,7 +71,9 @@ def upgrade(port):
         raise RuntimeError("Concurrent deployment detected. No changes made.")
 
     def apply():
-        d.compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "100", *components)
+        d.compose(
+            "up", "-d", "--no-deps", "--wait", "--wait-timeout", "100", *components
+        )
         probe(d, port)
 
     try:
