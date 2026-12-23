@@ -34,7 +34,9 @@ class LabHost:
     def __init__(self,test,a,user,group,*,module='automation',delay=0,bad_key=False,files=False):
         username,network={'automation':('reporter','runner-ops'),'bastion':('exchange' if files else 'viewer','session'),'delivery':('publisher','runner-release')}[module]
         tag=uid()
-        self.name='aiops-sshd-'+tag[:8]
+        if DEPLOY.name not in ('aiops-check','aiops-demo'):
+            raise RuntimeError('Isolated SSH targets only')
+        self.name=DEPLOY.name+'-sshd-'+tag[:8]
         path=DEPLOY.where/'secrets'/'test-hosts'/tag
         self.path=path
         protect(path)

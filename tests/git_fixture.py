@@ -23,7 +23,9 @@ def start_bridge(test):
 
 def mirror(test,a,g):
     host='repo-'+uid()[:8]
-    name='aiops-check-'+host
+    if DEPLOY.name not in ('aiops-check','aiops-demo'):
+        raise RuntimeError('Isolated Git fixtures only')
+    name=DEPLOY.name+'-'+host
     repo=DEPLOY.where/'lab'/host
     repo.mkdir(exist_ok=True,parents=True)
     def git(*args):

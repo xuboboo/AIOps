@@ -33,7 +33,7 @@ def prepare_prom():
 
 
 def start_prom(a,g):
-    if DEPLOY.name!='aiops-check':
+    if DEPLOY.name not in ('aiops-check','aiops-demo'):
         raise RuntimeError('Only disposable acceptance projects allowed')
     label='prom-'+uid()[:10]
     name=DEPLOY.name+'-'+label
@@ -45,7 +45,7 @@ def start_prom(a,g):
          'basic_auth_users':{'observer':bcrypt.hashpw(secret.encode(),bcrypt.gensalt(10)).decode()}}
     private(folder/'web.yml',yaml.safe_dump(web))
     private(folder/'prometheus.yml',yaml.safe_dump({'global':{'scrape_interval':'15s'},'scrape_configs':[]}))
-    run('docker','run','-d','--rm','--name',name,'--network','aiops-check_control','--network-alias',label,
+    run('docker','run','-d','--rm','--name',name,'--network',DEPLOY.name+'_control','--network-alias',label,
         '--read-only','--tmpfs','/tsdb:rw,noexec,size=160m','--cap-drop=ALL','--security-opt=no-new-privileges',
         '--memory','256m','--cpus','0.7','--user','65534','-v',str(BINARY)+':/prometheus:ro',
         '-v',str(folder)+':/etc/tls:ro','--entrypoint','/prometheus',POSTGRES,'--web.enable-remote-write-receiver',
@@ -60,7 +60,7 @@ def start_prom(a,g):
 
 
 def stop_prom(name):
-    if not name.startswith('aiops-check-prom-'):
+    if not name.startswith(('aiops-check-prom-','aiops-demo-prom-')):
         raise ValueError('invalid fixture')
     subprocess.run(['docker','stop','-t','2',name],capture_output=True)
 
