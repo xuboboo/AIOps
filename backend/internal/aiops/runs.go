@@ -22,7 +22,7 @@ func checkLinks(r *Request, checks []check) (ok bool) {
 		}
 	}()
 	for _, ref := range checks {
-		Permit(OneOf(ref.Source, "asset", "knowledge", "alert", "observability"))
+		Permit(OneOf(ref.Source, "asset", "knowledge", "alert", "observability", "automation", "delivery"))
 		r.Read(ref.Source, ref.Path, nil)
 	}
 	return true
@@ -61,7 +61,8 @@ func analyze(r *Request) any {
 		}
 		Check(past["conversation"] == v.Conversation, "会话不匹配")
 		old := As[Scope](past["scope"])
-		if v.Business == "" && v.Monitor == "" && v.Target == "" && v.Incident == "" {
+		if v.Business == "" && v.Monitor == "" && v.Target == "" && v.Incident == "" && v.Build == "" && v.Job == "" {
+			v.Build, v.Job = old.Build, old.Job
 			v.Business = old.Business
 			v.Environment = old.Environment
 			v.Monitor = old.Monitor
@@ -92,7 +93,7 @@ func analyze(r *Request) any {
 	rank.finish(r, rev)
 	status := "baseline"
 	reason := "rules_only"
-	if len(candidates) == 0 {
+	if len(candidates) == 0 && !(run.mode == "job" && len(run.facts) == 1 && run.facts[0].State == "succeeded") {
 		status = "insufficient"
 	}
 	if cfg.Model != "" {
@@ -114,7 +115,7 @@ func analyze(r *Request) any {
 	trace := root.span.SpanContext().TraceID().String()
 	r.Exec(`INSERT INTO analysis_run(id,conversation,subject,group_id,parent_id,request_id,trace_id,scope,analysis_cutoff,window_start,
   policy_version,rule_version,source,duration_ms,status,missing,expires_at,reason,access_checks)
- VALUES($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,now()+make_interval(days=>$17),$18,$19)`, id, v.Conversation, r.Subject, v.Group, v.Parent, r.ID, trace, run.scope, v.Cutoff, run.start, rev, analysis.Version, run.mode, int(time.Since(root.start).Milliseconds()), status, run.missing, cfg.Retention, reason, run.checks)
+ VALUES($1,$2,$3,$4,NULLIF($5,''),$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,now()+make_interval(days=>$17),$18,$19)`, id, v.Conversation, r.Subject, v.Group, v.Parent, r.ID, trace, run.scope, run.end, run.start, rev, analysis.Version, run.mode, int(time.Since(root.start).Milliseconds()), status, run.missing, cfg.Retention, reason, run.checks)
 	for n, e := range run.facts {
 		r.Exec("INSERT INTO evidence_ref VALUES($1,$2,$3)", id, n+1, e)
 	}

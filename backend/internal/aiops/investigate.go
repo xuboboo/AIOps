@@ -260,6 +260,9 @@ func (s *investigation) knowledge() {
 	}
 }
 func (s *investigation) collect() {
+	if s.scope.Build != "" || s.scope.Job != "" {
+		return
+	}
 	// Reserve a chance to collect each source before sorting on anomaly evidence.
 	s.alerts()
 	s.knowledge()

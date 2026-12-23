@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import {ref,computed} from 'vue'
 import {useRouter} from 'vue-router'
+import {phases,states,categories} from './taskLabels'
 import {ExternalLink,ThumbsUp,ThumbsDown,History,Search,FileText} from '@lucide/vue'
 import {auth,api,base,put,can,safe,stamp,short,type Row} from '../../../api/platformV1'
 const props=defineProps<{run:Row}>()
 const emit=defineEmits(['again'])
 const router=useRouter()
 const comment=ref(''),type=ref('missing'),status=ref<boolean>()
-const labels:Row={metric:'指标',alert:'故障轮次',document:'操作知识'}
+const labels:Row={metric:'指标',alert:'故障轮次',document:'操作知识',build:'构建记录',job:'作业报告'}
 const result:Row={insufficient:'证据不足',baseline:'本地规则分析',degraded:'已降级'}
 const ordered=computed(()=>props.run.evidence.filter((e:Row)=>e.kind!=='document').sort((a:Row,b:Row)=>a.occurred_at.localeCompare(b.occurred_at)))
 const references=computed(()=>props.run.evidence.filter((e:Row)=>e.kind==='document'))
@@ -18,6 +19,8 @@ async function submit(){
  if(ok)voted.value=true
 }
 function jump(v:Row){
+ if(v.kind==='build')router.push({path:'/delivery/builds',query:{id:v.source_ref}})
+ if(v.kind==='job')router.push({path:'/automation/jobs',query:{id:v.source_ref}})
  if(v.kind==='document')router.push({path:'/knowledge/home',query:{library:v.library_id,doc:v.source_ref,version:v.version,line:v.line}})
  if(v.kind==='alert')router.push({path:'/alert/history',query:{id:v.incident_id,episode:v.episode_id}})
  if(v.kind==='metric')router.push({path:'/observability/infrastructure',query:{monitor:v.source_ref,metric:v.metric,until:props.run.analysis_cutoff,from:props.run.window_start}})
@@ -25,9 +28,11 @@ function jump(v:Row){
 </script>
 <template>
 <section class="card pad stack report">
- <div class="block-head"><h2>{{run.scope.intent}}调查 · {{run.scope.environment}}</h2><span class="tag">{{result[run.status]}}</span></div>
- <small>窗口 {{stamp(run.window_start)}} 至 {{stamp(run.analysis_cutoff)}} · 对比前 {{run.scope.minutes}} 分钟</small>
+ <div class="block-head"><h2>{{run.scope.intent}}{{run.scope.environment?'调查 · '+run.scope.environment:''}}</h2><span class="tag">{{result[run.status]}}</span></div>
+ <small v-if="run.source==='job'||run.source==='build'">记录编号 {{short(run.scope.build_id||run.scope.job_id)}} · 截止 {{stamp(run.analysis_cutoff)}}</small>
+ <small v-else>窗口 {{stamp(run.window_start)}} 至 {{stamp(run.analysis_cutoff)}} · 对比前 {{run.scope.minutes}} 分钟</small>
  <p v-if="run.candidates.length" class="lead">优先核对 {{run.candidates[0].alias}} 的 {{run.candidates[0].cause}}。{{run.candidates[0].check}}。</p>
+ <p v-else-if="run.source==='job'&&ordered[0]?.state==='succeeded'" class="notice">本次作业成功，{{ordered[0].passed||0}} / {{ordered[0].count||0}} 项检查通过。可查看来源核对每个步骤。</p>
  <p v-else class="notice">当前证据不足以提出候选原因。请核对业务范围和采集情况，不能据此判定已恢复。</p>
  <div class="toolbar"><span v-for="t in run.scope.targets" :key="t.id" class="tag">{{t.relation}} · {{short(t.id)}} · V{{t.revision}}</span></div>
  <template v-if="run.candidates.length">
@@ -40,9 +45,10 @@ function jump(v:Row){
  </template>
  <h2>事实与时间线</h2>
  <div v-for="e in ordered" :key="e.evidence_id" class="evidence">
-  <div class="block-head"><b>{{e.evidence_id}}　{{labels[e.kind]}} · {{e.alias}} · {{e.metric}}</b>
+  <div class="block-head"><b>{{e.evidence_id}}　{{labels[e.kind]}} · {{e.alias}} · {{categories[e.metric]||e.metric}}</b>
    <button class="link" @click="jump(e)">查看来源<ExternalLink/></button></div>
   <p v-if="e.kind==='metric'">最新 {{round(e.value)}} {{e.unit}} · 本期中位数 {{round(e.median)}} · 前期 {{round(e.previous_median)}} · {{e.count}} 个样本</p>
+  <p v-else-if="e.kind==='job'||e.kind==='build'">{{phases[e.phase]}} · {{states[e.state]}}<span v-if="e.kind==='job'"> · 通过 {{e.passed||0}} / {{e.count||0}} 项</span></p>
   <p v-else>轮次 {{short(e.episode_id)}} · 触发 {{e.count}} 次 · {{e.recovered_at?'恢复于 '+stamp(e.recovered_at):'截止时未见恢复'}}</p>
   <small v-if="e.kind==='metric'">{{e.method==='mad'?'中位数绝对偏差':e.method==='threshold'?'历史不足或偏差为零，使用配置阈值':'缺少可用基线'}} {{round(e.limit)}} · 缺口 {{e.gaps||0}} 段 <span v-if="e.first_abnormal">· 越限 {{stamp(e.first_abnormal)}} 至 {{stamp(e.last_abnormal)}} · 已观察 {{e.duration_seconds||0}} 秒</span></small>
   <small>发生 {{stamp(e.occurred_at)}} · 可见 {{stamp(e.available_at)}} · 来源 {{e.source}} V{{e.version}}</small>

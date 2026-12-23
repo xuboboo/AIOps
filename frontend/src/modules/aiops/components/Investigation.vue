@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,onMounted} from 'vue'
 import {useRoute} from 'vue-router'
+import {phases,states} from './taskLabels'
 import {Search,Plus,ArrowUpRight,MessagesSquare,NotebookPen,Trash2,Waypoints,History} from '@lucide/vue'
 import {api,post,put,remove,base,safe,notify,query,createGroups,stamp,short,all,type Row} from '../../../api/platformV1'
 import PageHeader from '../../../components/platform/PageHeader.vue'
@@ -16,7 +17,7 @@ const filter=ref(''),group=ref(''),source=ref(''),busy=ref(false),failed=ref(fal
 const data=ref<Row>({items:[],page:1,page_size:10,total:0}),run=ref<Row>(),title=ref(''),dialog=ref(''),chosen=ref<Row>({})
 const question=ref(''),business=ref(''),choices=ref<Row[]>([]),found=ref(false),minutes=ref(0),cutoff=ref('')
 const mode=ref('business'),assets=ref<Row[]>([]),target=ref(''),follow=ref(''),scope=ref<Row>({})
-const scopes:Row={business:'业务',resource:'资产',metric:'指标',alert:'故障轮次'}
+const scopes:Row={business:'业务',resource:'资产',metric:'指标',alert:'故障轮次',build:'失败构建',job:'作业报告'}
 const statuses:Row={insufficient:'证据不足',baseline:'规则分析',degraded:'已降级'}
 const current=computed(()=>choices.value.find(v=>v.business_id===business.value))
 const enabled=computed(()=>mode.value==='business'?!!current.value:mode.value==='resource'?!!target.value:!!scope.value.id)
@@ -71,6 +72,8 @@ async function begin(parent=false,again=false){
   if(mode.value==='business'){body.business_id=business.value;body.environment=current.value?.environment}
   if(mode.value==='resource')body.target_id=target.value
   if(mode.value==='metric'){body.monitor_id=scope.value.id;body.metric=scope.value.metric}
+  if(mode.value==='build')body.build_id=scope.value.id
+  if(mode.value==='job')body.job_id=scope.value.id
   if(mode.value==='alert'){body.incident_id=scope.value.id;body.episode_id=scope.value.episode}
  }
  await safe(async()=>{
@@ -96,7 +99,18 @@ onMounted(async()=>{
  if(!group.value)return
  await fresh()
  const q=route.query
- if(q.incident||q.monitor||q.business||q.target){
+ if(q.build||q.job){
+  await safe(async()=>{
+   const id=String(q.build||q.job)
+   const path=q.build?base('delivery')+'builds/':base('automation')+'jobs/'
+   const row=await api(path+encodeURIComponent(id)+'/analysis')
+   if(!groups.value.some(g=>g.id===row.group_id)){notify('缺少该组的分析权限','error');return}
+   group.value=row.group_id;mode.value=q.build?'build':'job'
+   await change()
+   question.value=q.build?'请排查这次构建失败的原因。':'请解读本次作业的执行结果。'
+   scope.value={id,...row}
+  })
+ }else if(q.incident||q.monitor||q.business||q.target){
   await safe(async()=>{
    const origin=q.incident?'alert':q.monitor?'observability':'asset'
    const id=String(q.incident||q.monitor||q.business||q.target)
@@ -155,7 +169,7 @@ onMounted(async()=>{
    <textarea v-model.trim="question" rows="4" maxlength="1200" placeholder="例如，商城最近为什么变慢了？请勿输入密码、密钥或原始日志。" @input="clearMatches"/>
    <div class="toolbar">
     <select v-model="mode" aria-label="调查范围" @change="change"><option value="business">从业务开始</option><option value="resource">指定资产</option>
-     <option v-if="scope.id&&['metric','alert'].includes(mode)" :value="mode">{{scopes[mode]}}</option>
+     <option v-if="scope.id&&['metric','alert','job','build'].includes(mode)" :value="mode">{{scopes[mode]}}</option>
     </select>
     <template v-if="mode==='business'">
      <button :disabled="!question||busy" @click="resolve()"><Search/>匹配业务</button>
@@ -169,7 +183,8 @@ onMounted(async()=>{
    </template>
    <label v-if="mode==='resource'">可见资产<select v-model="target"><option value="">选择一个资产</option><option v-for="v in assets" :key="v.id" :value="v.id">{{v.name}} · {{v.data.environment}} · {{short(v.id)}}</option></select></label>
    <p v-if="mode==='metric'||mode==='alert'" class="notice">{{scope.name||short(scope.id)}} · {{mode==='metric'?scope.metric:'轮次 '+short(scope.episode)}}</p>
-   <div class="fields">
+   <p v-if="mode==='job'||mode==='build'" class="notice">{{scopes[mode]}} · {{short(scope.id)}} · V{{scope.version}} · {{phases[scope.phase]}} · {{states[scope.state]}} · {{stamp(scope.ended_at)}}<br>按执行结束时间核对分类摘要，不读取原始输出。</p>
+   <div class="fields" v-else>
     <label>调查窗口<select v-model.number="minutes"><option :value="0">使用组策略</option><option v-for="n in [5,15,30,60,180,360,720]" :key="n" :value="n">{{n}} 分钟</option></select></label>
     <label>截止时间（本机时间，留空为现在）<input type="datetime-local" v-model="cutoff"></label>
    </div>

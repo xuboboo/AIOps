@@ -52,3 +52,22 @@ func TestRankingIsStableAndManualIsNotProof(t *testing.T) {
 		t.Fatal(first)
 	}
 }
+
+func TestTaskEvidence(t *testing.T) {
+	e := Evidence{ID: "E1", Alias: "R1", Target: "job", Source: "T03", Kind: "job", State: "succeeded", Metric: "completed"}
+	if len(Rank([]Evidence{e})) != 0 {
+		t.Fatal("successful inspection must not imply an anomaly")
+	}
+	e.Kind = "build"
+	e.State = "failed"
+	e.Metric = "code"
+	e.Source = "T04"
+	got := Rank([]Evidence{e})
+	if len(got) != 1 || got[0].Cause != "编译或测试异常" || got[0].Supports[0] != "E1" {
+		t.Fatalf("unexpected recommendation %v", got)
+	}
+	e.Metric = "untrusted"
+	if len(Rank([]Evidence{e})) != 0 {
+		t.Fatal("unexpected classification accepted")
+	}
+}

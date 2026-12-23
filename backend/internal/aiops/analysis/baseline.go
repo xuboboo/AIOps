@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const Version = "baseline-1.0"
+const Version = "baseline-1.1"
 
 type Point struct {
 	At        time.Time `json:"at"`
@@ -20,6 +20,9 @@ type Threshold struct {
 	Low   bool    `json:"low"`
 }
 type Evidence struct {
+	Phase     string     `json:"phase,omitempty"`
+	State     string     `json:"state,omitempty"`
+	Passed    int        `json:"passed,omitempty"`
 	ID        string     `json:"evidence_id"`
 	Source    string     `json:"source"`
 	Kind      string     `json:"kind"`
@@ -154,6 +157,19 @@ func Rank(facts []Evidence) []Candidate {
 	candidates := map[string]*Candidate{}
 	first := map[string]time.Time{}
 	for _, f := range facts {
+		if f.Kind == "job" || f.Kind == "build" {
+			if f.State == "succeeded" {
+				continue
+			}
+			hint, found := executionHints[f.Metric]
+			if !found {
+				continue
+			}
+			key := f.Target + "\n" + f.Metric
+			candidates[key] = &Candidate{Target: f.Target, Alias: f.Alias, Cause: hint[0], Check: hint[1], Supports: []string{f.ID}, Against: []string{}, Missing: []string{"仅有结束状态和分类摘要，未读取原始输出"}, Score: 20}
+			first[key] = f.Occurred
+			continue
+		}
 		if f.Kind != "metric" && f.Kind != "alert" || f.Direction != "high" && f.Direction != "low" && f.Direction != "recovered" {
 			continue
 		}
@@ -220,4 +236,15 @@ func Rank(facts []Evidence) []Candidate {
 		return a.Cause < b.Cause
 	})
 	return out[:min(len(out), 3)]
+}
+
+var executionHints = map[string][2]string{
+	"code":        {"编译或测试异常", "检查失败阶段的预期输出及锁定提交的差异"},
+	"permission":  {"授权或账号未通过核验", "核对发起人、审批时效、账号和绑定范围"},
+	"policy":      {"策略或身份校验失败", "核对受信来源与所选执行策略，先确认目标身份"},
+	"environment": {"执行环境异常", "检查网络可达性、节点在线状态以及节点能力与目标范围"},
+	"artifact":    {"制品校验异常", "核对归档状态和目标制品摘要"},
+	"check":       {"检查未通过", "复核失败检查项及其结果格式"},
+	"execution":   {"执行步骤异常", "检查已完成、失败及跳过的步骤，确认实际影响范围"},
+	"uncertain":   {"执行结果待核验", "暂停重跑，先核对远端状态和节点回执"},
 }

@@ -20,6 +20,8 @@ type ItemScope struct {
 }
 type Scope struct {
 	Business    string      `json:"business_id,omitempty"`
+	Build       string      `json:"build_id,omitempty"`
+	Job         string      `json:"job_id,omitempty"`
 	Environment string      `json:"environment,omitempty"`
 	Targets     []ItemScope `json:"targets"`
 	Monitor     string      `json:"monitor_id,omitempty"`
@@ -35,6 +37,8 @@ type Input struct {
 	Conversation string    `json:"conversation_id"`
 	Parent       string    `json:"parent_id"`
 	Business     string    `json:"business_id"`
+	Build        string    `json:"build_id"`
+	Job          string    `json:"job_id"`
 	Target       string    `json:"target_id"`
 	Monitor      string    `json:"monitor_id"`
 	Metric       string    `json:"metric"`
@@ -140,13 +144,16 @@ func (run *investigation) plan(in Input) Scope {
 	r := run.r
 	sc := Scope{Business: in.Business, Targets: []ItemScope{}, Monitor: in.Monitor, Metric: in.Metric, Incident: in.Incident, Episode: in.Episode, Minutes: in.Minutes, Intent: intent(in.Question)}
 	count := 0
-	for _, id := range []string{in.Business, in.Target, in.Monitor, in.Incident} {
+	for _, id := range []string{in.Business, in.Target, in.Monitor, in.Incident, in.Build, in.Job} {
 		if id != "" {
 			Require(IsID(id), "无效范围标识")
 			count++
 		}
 	}
-	Require(count == 1 && in.Confirm, "请选择并确认一个业务、资源、指标或告警")
+	Require(count == 1 && in.Confirm, "请选择并确认一个业务、资源、指标、告警、构建或作业")
+	if in.Build != "" || in.Job != "" {
+		return run.executionScope(in, sc)
+	}
 	if in.Business != "" {
 		run.mode = "business"
 		var b Record
