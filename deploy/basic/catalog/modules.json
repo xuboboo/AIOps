@@ -1,1 +1,760 @@
-[]
+[
+  {
+    "id": "aiops",
+    "label": "智能运维",
+    "order": 6,
+    "service": "aiops",
+    "port": 8080,
+    "installed": true,
+    "contractVersion": "v1",
+    "version": "0.1.0",
+    "requires": [
+      "asset"
+    ],
+    "callbacks": [],
+    "permissions": [
+      "aiops.group.analyze",
+      "aiops.group.stats",
+      "aiops.group.settings",
+      "aiops.group.configure",
+      "aiops.group.evaluate",
+      "aiops.group.feedback",
+      "aiops.group.review",
+      "aiops.connection.resolve",
+      "aiops.connection.probe",
+      "aiops.connection.use"
+    ],
+    "menus": [
+      {
+        "path": "assistant",
+        "label": "AI 运维助手",
+        "order": 1,
+        "any": [
+          "aiops.group.analyze"
+        ]
+      },
+      {
+        "path": "analysis",
+        "label": "智能分析",
+        "order": 2,
+        "any": [
+          "aiops.group.analyze"
+        ]
+      },
+      {
+        "path": "records",
+        "label": "分析记录",
+        "order": 3,
+        "any": [
+          "aiops.group.analyze"
+        ]
+      },
+      {
+        "path": "usage",
+        "label": "AI 使用统计",
+        "order": 4,
+        "any": [
+          "aiops.group.stats"
+        ]
+      },
+      {
+        "path": "settings",
+        "label": "AI 设置",
+        "order": 5,
+        "any": [
+          "aiops.group.settings",
+          "aiops.group.configure",
+          "aiops.group.evaluate"
+        ]
+      }
+    ],
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    }
+  },
+  {
+    "id": "alert",
+    "label": "告警与事件",
+    "order": 5,
+    "service": "alert",
+    "port": 8080,
+    "installed": true,
+    "contractVersion": "v1",
+    "version": "0.1.0",
+    "requires": [],
+    "callbacks": [
+      "/hooks/alert/ingest"
+    ],
+    "permissions": [
+      "alert.source.create",
+      "alert.source.read",
+      "alert.source.manage",
+      "alert.source.delete",
+      "alert.rule.create",
+      "alert.rule.read",
+      "alert.rule.manage",
+      "alert.rule.respond",
+      "alert.rule.ticket",
+      "alert.rule.delete",
+      "alert.connection.resolve",
+      "alert.connection.probe",
+      "alert.connection.use"
+    ],
+    "menus": [
+      {
+        "path": "incidents",
+        "label": "当前告警",
+        "order": 1,
+        "any": [
+          "alert.rule.read",
+          "alert.rule.respond"
+        ]
+      },
+      {
+        "path": "history",
+        "label": "历史告警",
+        "order": 2,
+        "any": [
+          "alert.rule.read",
+          "alert.rule.respond"
+        ]
+      },
+      {
+        "path": "rules",
+        "label": "告警规则",
+        "order": 3,
+        "any": [
+          "alert.rule.create",
+          "alert.rule.read",
+          "alert.rule.manage"
+        ]
+      },
+      {
+        "path": "sources",
+        "label": "外部告警接入",
+        "order": 4,
+        "any": [
+          "alert.source.create",
+          "alert.source.read",
+          "alert.source.manage"
+        ]
+      }
+    ],
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    }
+  },
+  {
+    "id": "asset",
+    "label": "资产与配置",
+    "order": 1,
+    "service": "asset",
+    "port": 8080,
+    "installed": true,
+    "contractVersion": "v1",
+    "version": "0.1.0",
+    "requires": [],
+    "callbacks": [],
+    "permissions": [
+      "asset.server.create",
+      "asset.server.read",
+      "asset.server.update",
+      "asset.server.delete",
+      "asset.server.transfer",
+      "asset.database.create",
+      "asset.database.read",
+      "asset.database.update",
+      "asset.database.delete",
+      "asset.database.transfer",
+      "asset.middleware.create",
+      "asset.middleware.read",
+      "asset.middleware.update",
+      "asset.middleware.delete",
+      "asset.middleware.transfer",
+      "asset.application.create",
+      "asset.application.read",
+      "asset.application.update",
+      "asset.application.delete",
+      "asset.application.transfer",
+      "asset.collection.create",
+      "asset.collection.read",
+      "asset.collection.update",
+      "asset.collection.delete",
+      "asset.collection.transfer",
+      "asset.business.create",
+      "asset.business.read",
+      "asset.business.update",
+      "asset.business.delete",
+      "asset.business.transfer",
+      "asset.account.create",
+      "asset.account.read",
+      "asset.account.update",
+      "asset.account.delete",
+      "asset.account.transfer",
+      "asset.environment.create",
+      "asset.environment.read",
+      "asset.environment.update",
+      "asset.environment.delete",
+      "asset.environment.transfer"
+    ],
+    "menus": [
+      {
+        "path": "inventory",
+        "label": "资产台账",
+        "order": 1,
+        "any": [
+          "asset.server.read",
+          "asset.server.create",
+          "asset.database.read",
+          "asset.database.create",
+          "asset.application.read",
+          "asset.application.create",
+          "asset.middleware.read",
+          "asset.middleware.create"
+        ]
+      },
+      {
+        "path": "business",
+        "label": "业务系统",
+        "order": 2,
+        "any": [
+          "asset.business.create",
+          "asset.business.read"
+        ]
+      },
+      {
+        "path": "collections",
+        "label": "资源集合",
+        "order": 3,
+        "any": [
+          "asset.collection.read",
+          "asset.collection.create"
+        ]
+      },
+      {
+        "path": "accounts",
+        "label": "账号关联",
+        "order": 4,
+        "any": [
+          "asset.account.read",
+          "asset.account.create"
+        ]
+      },
+      {
+        "path": "environments",
+        "label": "环境",
+        "order": 5,
+        "any": [
+          "asset.environment.read",
+          "asset.environment.create"
+        ]
+      }
+    ],
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    }
+  },
+  {
+    "id": "automation",
+    "label": "自动化运维",
+    "order": 3,
+    "service": "automation",
+    "port": 8080,
+    "installed": true,
+    "contractVersion": "v1",
+    "version": "0.1.0",
+    "requires": [
+      "asset"
+    ],
+    "callbacks": [],
+    "permissions": [
+      "automation.template.create",
+      "automation.template.read",
+      "automation.template.edit",
+      "automation.template.review",
+      "automation.template.disable",
+      "automation.template.execute",
+      "automation.template.approve",
+      "automation.group.run",
+      "automation.group.jobs",
+      "automation.group.cancel",
+      "automation.group.supervise",
+      "automation.server.execute",
+      "automation.server.read",
+      "automation.server.approve",
+      "automation.account.use",
+      "automation.account.read",
+      "automation.account.approve",
+      "automation.collection.use",
+      "automation.host.execute"
+    ],
+    "menus": [
+      {
+        "path": "workbench",
+        "label": "工作台",
+        "order": 1,
+        "any": [
+          "automation.group.jobs",
+          "automation.group.run"
+        ]
+      },
+      {
+        "path": "templates",
+        "label": "标准作业",
+        "order": 2,
+        "any": [
+          "automation.template.create",
+          "automation.template.read"
+        ]
+      },
+      {
+        "path": "jobs",
+        "label": "执行记录",
+        "order": 3,
+        "any": [
+          "automation.group.jobs"
+        ]
+      },
+      {
+        "path": "approvals",
+        "label": "作业审批",
+        "order": 4,
+        "any": [
+          "automation.template.review",
+          "automation.template.approve"
+        ]
+      }
+    ],
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    }
+  },
+  {
+    "id": "bastion",
+    "label": "运维访问与堡垒机",
+    "order": 10,
+    "service": "bastion",
+    "port": 8080,
+    "installed": true,
+    "contractVersion": "v1",
+    "version": "0.1.0",
+    "requires": [
+      "asset"
+    ],
+    "callbacks": [],
+    "permissions": [
+      "bastion.policy.create",
+      "bastion.policy.read",
+      "bastion.policy.manage",
+      "bastion.server.read",
+      "bastion.server.configure",
+      "bastion.server.apply",
+      "bastion.server.approve",
+      "bastion.server.connect",
+      "bastion.server.command",
+      "bastion.server.list",
+      "bastion.server.upload",
+      "bastion.server.download",
+      "bastion.server.history",
+      "bastion.server.audit",
+      "bastion.server.terminate",
+      "bastion.server.playback",
+      "bastion.account.read",
+      "bastion.account.use",
+      "bastion.account.approve"
+    ],
+    "menus": [
+      {
+        "path": "access",
+        "label": "运维访问",
+        "order": 1,
+        "any": [
+          "bastion.policy.read",
+          "bastion.server.apply"
+        ]
+      },
+      {
+        "path": "requests",
+        "label": "访问申请",
+        "order": 2,
+        "any": [
+          "bastion.server.apply",
+          "bastion.server.approve"
+        ]
+      },
+      {
+        "path": "sessions",
+        "label": "在线会话",
+        "order": 3,
+        "any": [
+          "bastion.server.connect",
+          "bastion.server.terminate"
+        ]
+      },
+      {
+        "path": "audit",
+        "label": "会话审计",
+        "order": 4,
+        "any": [
+          "bastion.server.history",
+          "bastion.server.audit",
+          "bastion.server.playback"
+        ]
+      },
+      {
+        "path": "policies",
+        "label": "访问策略",
+        "order": 5,
+        "any": [
+          "bastion.policy.create",
+          "bastion.policy.manage"
+        ]
+      }
+    ],
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    }
+  },
+  {
+    "id": "delivery",
+    "label": "持续集成与交付",
+    "order": 4,
+    "service": "delivery",
+    "port": 8080,
+    "installed": true,
+    "contractVersion": "v1",
+    "version": "0.1.0",
+    "requires": [
+      "asset"
+    ],
+    "callbacks": [
+      "/hooks/delivery/git",
+      "/hooks/delivery/ota"
+    ],
+    "permissions": [
+      "delivery.project.create",
+      "delivery.project.read",
+      "delivery.project.build",
+      "delivery.project.edit",
+      "delivery.project.upload",
+      "delivery.project.artifacts",
+      "delivery.project.use",
+      "delivery.project.download",
+      "delivery.project.clean",
+      "delivery.application.create",
+      "delivery.application.read",
+      "delivery.application.publish",
+      "delivery.application.rollback",
+      "delivery.environment.create",
+      "delivery.environment.read",
+      "delivery.environment.publish",
+      "delivery.environment.rollback",
+      "delivery.release.create",
+      "delivery.release.read",
+      "delivery.release.approve",
+      "delivery.release.cancel",
+      "delivery.repository.create",
+      "delivery.repository.read",
+      "delivery.repository.delete",
+      "delivery.pipeline.create",
+      "delivery.pipeline.read",
+      "delivery.pipeline.edit",
+      "delivery.pipeline.history",
+      "delivery.pipeline.rollback",
+      "delivery.pipeline.build",
+      "delivery.pipeline.cancel",
+      "delivery.pipeline.retry",
+      "delivery.pipeline.log",
+      "delivery.pipeline.manage",
+      "delivery.pipeline.analyze",
+      "delivery.pipeline.notify",
+      "delivery.group.pipelines",
+      "delivery.group.edit",
+      "delivery.group.history",
+      "delivery.group.rollback",
+      "delivery.group.build",
+      "delivery.group.cancel",
+      "delivery.group.retry",
+      "delivery.group.log",
+      "delivery.group.manage",
+      "delivery.group.analyze",
+      "delivery.group.notify",
+      "delivery.connection.use",
+      "delivery.connection.resolve",
+      "delivery.connection.probe",
+      "delivery.server.release",
+      "delivery.server.read",
+      "delivery.account.use",
+      "delivery.account.read",
+      "delivery.ota.create",
+      "delivery.ota.read",
+      "delivery.ota.edit",
+      "delivery.ota.manage",
+      "delivery.ota.publish",
+      "delivery.ota.reports",
+      "delivery.terminal.create",
+      "delivery.terminal.read",
+      "delivery.terminal.manage",
+      "delivery.terminal.check",
+      "delivery.terminal.manifest",
+      "delivery.terminal.download",
+      "delivery.terminal.report"
+    ],
+    "menus": [
+      {
+        "path": "projects",
+        "label": "项目与应用",
+        "order": 1,
+        "any": [
+          "delivery.project.create",
+          "delivery.project.read",
+          "delivery.application.create",
+          "delivery.application.read",
+          "delivery.environment.create",
+          "delivery.environment.read"
+        ]
+      },
+      {
+        "path": "repositories",
+        "label": "代码仓库",
+        "order": 2,
+        "any": [
+          "delivery.repository.read",
+          "delivery.repository.create"
+        ]
+      },
+      {
+        "path": "pipelines",
+        "label": "构建流水线",
+        "order": 3,
+        "any": [
+          "delivery.pipeline.create",
+          "delivery.pipeline.read"
+        ]
+      },
+      {
+        "path": "builds",
+        "label": "构建记录",
+        "order": 4,
+        "any": [
+          "delivery.pipeline.read",
+          "delivery.pipeline.log"
+        ]
+      },
+      {
+        "path": "artifacts",
+        "label": "制品仓库",
+        "order": 5,
+        "any": [
+          "delivery.project.artifacts",
+          "delivery.project.upload"
+        ]
+      },
+      {
+        "path": "releases",
+        "label": "发布中心",
+        "order": 6,
+        "any": [
+          "delivery.release.create",
+          "delivery.release.read",
+          "delivery.release.approve"
+        ]
+      },
+      {
+        "path": "ota",
+        "label": "OTA 交付",
+        "order": 7,
+        "any": [
+          "delivery.ota.create",
+          "delivery.ota.read"
+        ]
+      }
+    ],
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    }
+  },
+  {
+    "id": "itsm",
+    "label": "运维工单",
+    "order": 8,
+    "service": "itsm",
+    "port": 8080,
+    "installed": true,
+    "contractVersion": "v1",
+    "version": "0.1.0",
+    "requires": [],
+    "callbacks": [],
+    "permissions": [
+      "itsm.group.apply",
+      "itsm.group.handle",
+      "itsm.group.review",
+      "itsm.group.configure",
+      "itsm.connection.resolve",
+      "itsm.connection.probe",
+      "itsm.connection.use"
+    ],
+    "menus": [
+      {
+        "path": "tickets",
+        "label": "工单中心",
+        "order": 1,
+        "any": [
+          "itsm.group.apply",
+          "itsm.group.handle",
+          "itsm.group.review",
+          "itsm.group.configure"
+        ]
+      }
+    ],
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    }
+  },
+  {
+    "id": "knowledge",
+    "label": "知识库",
+    "order": 7,
+    "service": "knowledge",
+    "port": 8080,
+    "installed": true,
+    "contractVersion": "v1",
+    "version": "0.1.0",
+    "requires": [],
+    "callbacks": [],
+    "permissions": [
+      "knowledge.library.create",
+      "knowledge.library.read",
+      "knowledge.library.write",
+      "knowledge.library.manage",
+      "knowledge.library.download",
+      "knowledge.library.model",
+      "knowledge.library.delete",
+      "knowledge.library.transfer",
+      "knowledge.connection.resolve",
+      "knowledge.connection.probe",
+      "knowledge.connection.use"
+    ],
+    "menus": [
+      {
+        "path": "home",
+        "label": "知识空间",
+        "order": 1,
+        "any": [
+          "knowledge.library.read",
+          "knowledge.library.create",
+          "knowledge.library.write"
+        ]
+      }
+    ],
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    }
+  },
+  {
+    "id": "observability",
+    "label": "可观测性",
+    "order": 2,
+    "service": "observability",
+    "port": 8080,
+    "installed": true,
+    "contractVersion": "v1",
+    "version": "0.1.0",
+    "requires": [],
+    "callbacks": [],
+    "permissions": [
+      "observability.instance.create",
+      "observability.instance.read",
+      "observability.instance.manage",
+      "observability.instance.write",
+      "observability.instance.delete",
+      "observability.monitor.create",
+      "observability.monitor.read",
+      "observability.monitor.manage",
+      "observability.monitor.discover",
+      "observability.monitor.write",
+      "observability.monitor.delete",
+      "observability.connection.resolve",
+      "observability.connection.probe",
+      "observability.connection.use",
+      "observability.server.read",
+      "observability.server.collect",
+      "observability.database.read",
+      "observability.database.collect",
+      "observability.middleware.read",
+      "observability.middleware.collect",
+      "observability.application.read",
+      "observability.application.collect",
+      "observability.probe.create",
+      "observability.probe.read",
+      "observability.probe.manage",
+      "observability.probe.delete",
+      "observability.server.gpu",
+      "observability.instance.usage",
+      "observability.instance.cost"
+    ],
+    "menus": [
+      {
+        "path": "overview",
+        "label": "监控概览",
+        "order": 1,
+        "any": [
+          "observability.monitor.read",
+          "observability.probe.read"
+        ]
+      },
+      {
+        "path": "infrastructure",
+        "label": "基础设施",
+        "order": 2,
+        "any": [
+          "observability.monitor.read",
+          "observability.monitor.create",
+          "observability.monitor.manage"
+        ]
+      },
+      {
+        "path": "availability",
+        "label": "域名与可用性",
+        "order": 3,
+        "any": [
+          "observability.probe.read",
+          "observability.probe.create",
+          "observability.probe.manage"
+        ]
+      },
+      {
+        "path": "models",
+        "label": "模型观测",
+        "order": 4,
+        "any": [
+          "observability.server.gpu",
+          "observability.instance.usage",
+          "observability.monitor.read"
+        ]
+      },
+      {
+        "path": "instances",
+        "label": "监控管理",
+        "order": 5,
+        "any": [
+          "observability.instance.read",
+          "observability.instance.create",
+          "observability.instance.manage"
+        ]
+      }
+    ],
+    "health": {
+      "live": "/healthz",
+      "ready": "/readyz"
+    }
+  }
+]

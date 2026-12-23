@@ -265,6 +265,7 @@ def backup(d):
     store("vault", vault, d.wrap, d.archive)
     for file, names in [
         ("all", ["platform", "asset", "knowledge"]),
+        ("control", ["platform", "asset"]),
         ("module", ["knowledge"]),
     ]:
         params = [opt for name in names for opt in ("-n", name)]
@@ -333,8 +334,7 @@ def restore(d, partial=False):
     pg(
         d,
         *params,
-        *(["-n", "platform", "-n", "asset"] if partial else []),
-        data=read("all", d.key, d.archive),
+        data=read("control" if partial else "all", d.key, d.archive),
     )
     d.sql("""BEGIN; SET LOCAL search_path=platform;
         UPDATE sessions SET revoked_at=now() WHERE revoked_at IS NULL;
