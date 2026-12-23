@@ -186,6 +186,35 @@ func detail(r *Request) any {
 	row["notices"] = r.Notices(r.Resource)
 	return public(row)
 }
+
+// Preserve the full job visibility rules, but expose only aggregate outcomes.
+func jobSummary(r *Request) any {
+	row := load(r, r.Resource, false)
+	Visible(visibleJob(r, row))
+	state := Str(row, "state")
+	Check(OneOf(state, "succeeded", "failed", "timeout", "partial", "denied", "unknown") && row["ended_at"] != nil, "请等待作业结束后再分析")
+	category := "execution"
+	switch Str(row, "reason") {
+	case "authorization", "approval", "changed", "account":
+		category = "permission"
+	case "policy", "host_identity":
+		category = "policy"
+	case "connection":
+		category = "environment"
+	case "check_failed", "invalid_result":
+		category = "check"
+	}
+	if state == "succeeded" {
+		category = "completed"
+	}
+	if state == "unknown" || state == "timeout" {
+		category = "uncertain"
+	}
+	out := r.One(`SELECT count(*) AS total,count(*) FILTER(WHERE state='succeeded') AS passed
+ FROM outcomes WHERE job_id=$1`, r.Resource)
+	return M{"id": r.Resource, "group_id": row["group_id"], "version": row["version"], "ended_at": row["ended_at"],
+		"state": state, "phase": planOf(row).Spec.Purpose, "category": category, "total": out["total"], "passed": out["passed"]}
+}
 func approve(r *Request) any {
 	var in struct {
 		Digest string

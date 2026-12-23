@@ -120,6 +120,7 @@ func Configure(s *Server) {
 	s.API("POST", "jobs", "job.submit", submit)
 	s.API("GET", "jobs", "job.list", listJobs)
 	s.API("GET", "jobs/{id}", "job.read", detail)
+	s.API("GET", "jobs/{id}/analysis", "job.summary", jobSummary)
 	s.API("POST", "jobs/{id}/approval", "job.approve", approve)
 	s.API("POST", "jobs/{id}/cancel", "job.cancel", cancel)
 	s.Service("POST", "execution/start", "worker.start", start)

@@ -163,6 +163,7 @@ onUnmounted(close)
 <Modal v-if="dialog==='detail'&&job" title="作业详情" :busy="busy" wide readonly @close="close">
  <div class="stack">
   <div class="block-head"><b>{{states[job.state]}} · {{short(job.id)}}</b><button type="button" class="link" @click="detail(job.id)"><RefreshCw/>更新进度</button></div>
+  <router-link class="inline" v-if="job.ended_at&&['succeeded','failed','timeout','partial','denied','unknown'].includes(job.state)&&can('aiops.group.analyze',job.group_id)" :to="{path:'/aiops/analysis',query:{job:job.id}}">{{job.state==='succeeded'?'解读作业报告':'排查作业异常'}}<ArrowRight/></router-link>
   <p v-if="job.reason" class="warning">{{errors[job.reason]||job.reason}}</p>
   <Scope :plan="job.snapshot"/>
   <small>发起人 {{short(job.actor)}}　审批人 {{short(job.reviewer)}}　执行节点 {{short(job.node_id)}}</small>
