@@ -1,0 +1,160 @@
+{
+  "id": "delivery",
+  "label": "持续集成与交付",
+  "order": 4,
+  "service": "delivery",
+  "port": 8080,
+  "installed": true,
+  "contractVersion": "v1",
+  "version": "0.1.0",
+  "requires": [
+    "asset"
+  ],
+  "callbacks": [
+    "/hooks/delivery/git",
+    "/hooks/delivery/ota"
+  ],
+  "permissions": [
+    "delivery.project.create",
+    "delivery.project.read",
+    "delivery.project.build",
+    "delivery.project.edit",
+    "delivery.project.upload",
+    "delivery.project.artifacts",
+    "delivery.project.use",
+    "delivery.project.download",
+    "delivery.project.clean",
+    "delivery.application.create",
+    "delivery.application.read",
+    "delivery.application.publish",
+    "delivery.application.rollback",
+    "delivery.environment.create",
+    "delivery.environment.read",
+    "delivery.environment.publish",
+    "delivery.environment.rollback",
+    "delivery.release.create",
+    "delivery.release.read",
+    "delivery.release.approve",
+    "delivery.release.cancel",
+    "delivery.repository.create",
+    "delivery.repository.read",
+    "delivery.repository.delete",
+    "delivery.pipeline.create",
+    "delivery.pipeline.read",
+    "delivery.pipeline.edit",
+    "delivery.pipeline.history",
+    "delivery.pipeline.rollback",
+    "delivery.pipeline.build",
+    "delivery.pipeline.cancel",
+    "delivery.pipeline.retry",
+    "delivery.pipeline.log",
+    "delivery.pipeline.manage",
+    "delivery.pipeline.analyze",
+    "delivery.pipeline.notify",
+    "delivery.group.pipelines",
+    "delivery.group.edit",
+    "delivery.group.history",
+    "delivery.group.rollback",
+    "delivery.group.build",
+    "delivery.group.cancel",
+    "delivery.group.retry",
+    "delivery.group.log",
+    "delivery.group.manage",
+    "delivery.group.analyze",
+    "delivery.group.notify",
+    "delivery.connection.use",
+    "delivery.connection.resolve",
+    "delivery.connection.probe",
+    "delivery.server.release",
+    "delivery.server.read",
+    "delivery.account.use",
+    "delivery.account.read",
+    "delivery.ota.create",
+    "delivery.ota.read",
+    "delivery.ota.edit",
+    "delivery.ota.manage",
+    "delivery.ota.publish",
+    "delivery.ota.reports",
+    "delivery.terminal.create",
+    "delivery.terminal.read",
+    "delivery.terminal.manage",
+    "delivery.terminal.check",
+    "delivery.terminal.manifest",
+    "delivery.terminal.download",
+    "delivery.terminal.report"
+  ],
+  "menus": [
+    {
+      "path": "projects",
+      "label": "项目与应用",
+      "order": 1,
+      "any": [
+        "delivery.project.create",
+        "delivery.project.read",
+        "delivery.application.create",
+        "delivery.application.read",
+        "delivery.environment.create",
+        "delivery.environment.read"
+      ]
+    },
+    {
+      "path": "repositories",
+      "label": "代码仓库",
+      "order": 2,
+      "any": [
+        "delivery.repository.read",
+        "delivery.repository.create"
+      ]
+    },
+    {
+      "path": "pipelines",
+      "label": "构建流水线",
+      "order": 3,
+      "any": [
+        "delivery.pipeline.create",
+        "delivery.pipeline.read"
+      ]
+    },
+    {
+      "path": "builds",
+      "label": "构建记录",
+      "order": 4,
+      "any": [
+        "delivery.pipeline.read",
+        "delivery.pipeline.log"
+      ]
+    },
+    {
+      "path": "artifacts",
+      "label": "制品仓库",
+      "order": 5,
+      "any": [
+        "delivery.project.artifacts",
+        "delivery.project.upload"
+      ]
+    },
+    {
+      "path": "releases",
+      "label": "发布中心",
+      "order": 6,
+      "any": [
+        "delivery.release.create",
+        "delivery.release.read",
+        "delivery.release.approve"
+      ]
+    },
+    {
+      "path": "ota",
+      "label": "OTA 交付",
+      "order": 7,
+      "any": [
+        "delivery.ota.create",
+        "delivery.ota.read"
+      ]
+    }
+  ],
+  "health": {
+    "live": "/healthz",
+    "ready": "/readyz"
+  }
+}

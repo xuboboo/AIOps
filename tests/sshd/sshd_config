@@ -9,7 +9,7 @@ PasswordAuthentication no
 PermitEmptyPasswords no
 KbdInteractiveAuthentication no
 PermitRootLogin no
-AllowUsers reporter viewer
+AllowUsers reporter viewer publisher
 PermitUserEnvironment no
 PermitUserRC no
 PermitTTY no
@@ -18,5 +18,10 @@ AllowAgentForwarding no
 X11Forwarding no
 MaxAuthTries 2
 MaxSessions 1
-ForceCommand /usr/local/bin/inspect
 LogLevel VERBOSE
+Subsystem sftp internal-sftp
+Match User reporter,viewer
+    ForceCommand /usr/local/bin/inspect
+Match User publisher
+    ChrootDirectory /srv/publish
+    ForceCommand internal-sftp -d /artifacts -u 0077

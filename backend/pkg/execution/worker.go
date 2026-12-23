@@ -19,6 +19,7 @@ type Worker struct {
 	Name, Module, Pool string
 	Tools              map[string]string
 	Run                func(*Task) string
+	Available          func() map[string]string
 	client             *http.Client
 }
 type Task struct {
@@ -99,7 +100,11 @@ func (w *Worker) ping(ctx context.Context) (node, infra.Broker) {
 	var state node
 	var b infra.Broker
 	c := &C{Context: ctx, ID: NewID(), Module: w.Name}
-	c.Platform(w.client, "nodes/heartbeat", M{"version": "v1", "os": runtime.GOOS, "arch": runtime.GOARCH, "tools": w.Tools}, &state, "")
+	tools := w.Tools
+	if w.Available != nil {
+		tools = w.Available()
+	}
+	c.Platform(w.client, "nodes/heartbeat", M{"version": "v1", "os": runtime.GOOS, "arch": runtime.GOARCH, "tools": tools}, &state, "")
 	c.Platform(w.client, "workload", M{"purpose": "broker"}, &b, "")
 	Permit(b.User == w.Name && (!state.Enabled || state.Pool == w.Pool && IsID(state.ID)))
 	return state, b

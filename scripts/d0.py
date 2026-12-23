@@ -63,7 +63,7 @@ def build_image(name, *, assets=True):
     # A content-addressed subdirectory prevents stale web bundles from entering an image.
     web = ROOT / 'frontend/dist'
     digest = hashlib.sha256(binary.read_bytes())
-    dockerfile = ROOT / 'deploy/Service.Dockerfile'
+    dockerfile = ROOT / ('deploy/Build.Dockerfile' if name == 'build-runner' else 'deploy/Service.Dockerfile')
     digest.update(dockerfile.read_bytes())
     if name == 'gateway' and assets:
         if not (web / 'index.html').exists():

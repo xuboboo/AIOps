@@ -32,7 +32,7 @@ def fingerprint(pub):
 
 class LabHost:
     def __init__(self,test,a,user,group,*,module='automation',delay=0,bad_key=False):
-        username,network={'automation':('reporter','runner-ops'),'bastion':('viewer','session')}[module]
+        username,network={'automation':('reporter','runner-ops'),'bastion':('viewer','session'),'delivery':('publisher','runner-release')}[module]
         tag=uid()
         self.name='aiops-sshd-'+tag[:8]
         path=DEPLOY.where/'secrets'/'test-hosts'/tag
@@ -47,7 +47,8 @@ class LabHost:
         private(path/'delay',str(delay))
         run('docker','run','-d','--rm','--name',self.name,'--network',DEPLOY.name+'_'+network,
             '--read-only','--pids-limit','40','--memory','64m','--security-opt','no-new-privileges',
-            '-v',str(path)+':/lab:ro','--tmpfs','/run:rw,nosuid,noexec,nodev,size=1m',IMAGE,quiet=True)
+            '-v',str(path)+':/lab:ro','--tmpfs','/run:rw,nosuid,noexec,nodev,size=1m',
+            '--tmpfs','/srv/publish/artifacts:rw,nosuid,noexec,nodev,size=24m',IMAGE,quiet=True)
         test.addCleanup(self.close)
         self.ip=run('docker','inspect','-f','{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',self.name,quiet=True)
         self.record=server(group,self.name,self.ip)
@@ -101,7 +102,7 @@ def redeliver(module,job):
 
 
 def node(a,pool,targets,capacity=1):
-    who,caps={'ops':('ops-worker',['ssh-inspection']),'build':('build-runner',['native-package']),
+    who,caps={'ops':('ops-worker',['ssh-inspection']),'build':('build-runner',['native-package','container-package']),
               'release':('release-runner',['release-package'])}[pool]
     body=dict(capabilities=caps,targets=targets,capacity=capacity,region='lab')
     existing=next((v for v in a.get('nodes') if v['name']=='lab-'+pool),None)

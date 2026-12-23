@@ -7,7 +7,7 @@ from catalog import ROOT
 # pool -> [identity, issuer module, (capability, exact target action)]
 POLICY={
     'ops':('ops-worker','automation',[('ssh-inspection','automation.server.execute')]),
-    'build':('build-runner','delivery',[('native-package','delivery.project.build')]),
+    'build':('build-runner','delivery',[('native-package','delivery.project.build'),('container-package','delivery.project.build')]),
     'release':('release-runner','delivery',[('release-package','delivery.server.release')]),
 }
 
@@ -36,4 +36,6 @@ def networks(d,config,images):
         config['services'][module]['networks'].append(seg)
         config['services'][who]=service(images[who]['image'],networks=[seg],cap_drop=['ALL'],
                  volumes=[f'./secrets/{who}:/run/secrets:ro'], read_only=True, pull_policy='never',
-                 tmpfs=['/tmp:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532'])
+                 mem_limit='640m' if pool=='build' else '128m',cpus=2 if pool=='build' else 1,
+                 tmpfs=['/tmp:rw,noexec,nosuid,nodev,size='+('256m' if pool=='build' else '64m')+
+                        ',mode=0700,uid=65532,gid=65532'])
