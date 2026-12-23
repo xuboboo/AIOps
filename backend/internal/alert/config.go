@@ -96,7 +96,13 @@ func saveRule(r *Request) any {
 	var target Record
 	switch source.Data["provider"] {
 	case "delivery":
-		r.Read("delivery", "/projects/"+in.Target, &target)
+		if in.Metric == "ota_timeout" {
+			Require(in.Dimension == "terminal" && in.Operator == "event", "OTA 超时须按终端维度接收事件")
+			r.Read("delivery", "/ota/"+in.Target, &target)
+			Check(target.Data["environment"] == env, "交付项目与来源的环境不一致")
+		} else {
+			r.Read("delivery", "/projects/"+in.Target, &target)
+		}
 	case "automation":
 		r.Read("automation", "/templates/"+in.Target, &target)
 	default:
@@ -174,6 +180,10 @@ func Configure(s *Server) {
 	s.API("GET", "sources/{id}/receipts", "source.history", receipts)
 	s.API("POST", "sources/{id}/receipts/{receipt}", "source.replay", replay)
 	s.Browse("rule", "rules", func(r *Request, v Record) Record {
+		if v.Data["metric"] == "ota_timeout" {
+			src := r.Fetch("source", Str(v.Data, "source_id"), false)
+			v.Data["delivery_active"] = src.State == "active" && src.Data["provider"] == "delivery" && src.Group == v.Group
+		}
 		v.Data["silences"] = r.Rows("SELECT * FROM silences WHERE rule_id=$1 AND cancelled_at IS NULL AND ends_at>now() ORDER BY starts_at", v.ID)
 		return v
 	})

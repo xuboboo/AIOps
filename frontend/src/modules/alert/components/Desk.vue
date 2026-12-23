@@ -76,11 +76,15 @@ function launch(){
   await loadTargets()
  })
 }
+function selectEvent(kind:string){
+ Object.assign(form.value,{metric:kind==='ota'?'ota_timeout':'build_failure',dimension:kind==='ota'?'terminal':'',operator:'event'})
+ safe(loadTargets)
+}
 async function loadTargets(){
  targets.value=[];form.value.target_id='';form.value.channels=[]
  const s=selectedSource.value
  if(!s)return
- const path=({delivery:'delivery/v1/projects',automation:'automation/v1/templates'} as Row)[s.data.provider]||'asset/v1/resources'
+ const path=({delivery:form.value.metric==='ota_timeout'?'delivery/v1/ota':'delivery/v1/projects',automation:'automation/v1/templates'} as Row)[s.data.provider]||'asset/v1/resources'
  targets.value=(await all('/api/'+path)).filter(t=>t.group_id===s.group_id&&t.state==='active'&&(!t.data.environment||s.data.environment===t.data.environment))
  await getChannels(s.group_id)
 }
@@ -250,6 +254,7 @@ onMounted(async()=>{await load();await detail()})
    <label>名称<input required v-model="form.name"></label>
    <label>来源<select required v-model="form.source_id" @change="safe(loadTargets)"><option v-for="s in permitted" :key="s.id" :value="s.id">{{s.name}}</option></select></label>
    <label>来源规则 ID<input required v-model="form.external_id" placeholder="稳定规则标识"></label>
+   <label v-if="selectedSource?.data.provider==='delivery'">事件类型<select :value="form.metric==='ota_timeout'?'ota':'job'" @change="selectEvent(($event.target as HTMLSelectElement).value)"><option value="job">项目构建异常</option><option value="ota">终端超时</option></select></label>
    <label>目标<select required v-model="form.target_id"><option value="">选择已授权目标</option><option v-for="v in targets" :key="v.id" :value="v.id">{{v.name}} · {{short(v.id)}}</option></select></label>
    <label>指标名<input required v-model="form.metric"></label>
    <label>单位<input v-model="form.unit"></label>

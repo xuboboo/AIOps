@@ -14,6 +14,7 @@ import (
 )
 
 type Observation struct {
+	Rule        string    `json:"rule_id,omitempty"`
 	Status      string    `json:"status"`
 	Target      string    `json:"target_id"`
 	External    string    `json:"external_id"`
@@ -149,6 +150,9 @@ func internalEvent(r *Request, ev p.Event) {
 	Permit(OneOf(r.Peer, "delivery", "automation"))
 	Permit(ev.Type == r.Peer+".failure.escalated.v1" || r.Peer == "delivery" && OneOf(ev.Type, "delivery.ota.timeout.v1", "delivery.ota.recovered.v1"))
 	in := As[Observation](ev.Data)
+	if strings.HasPrefix(ev.Type, "delivery.ota.") {
+		Require(IsID(in.Rule) && IsID(in.Dimension), "需要指定超时规则与终端")
+	}
 	Require(IsID(in.Target) && keyPattern.MatchString(in.External) && in.Dimension == safeLabel(in.Dimension), "内部事件标识无效")
 	if strings.Contains(ev.Type, ".recovered.") {
 		Require(in.Status == "resolved", "期望恢复事件")
@@ -157,6 +161,12 @@ func internalEvent(r *Request, ev p.Event) {
 	}
 	rules := r.Candidates([]string{"rule"}, "state='active' AND data->>'external_id'=$2 AND data->>'target_id'=$3 AND data->>'environment'=$4", in.External, in.Target, in.Environment)
 	for _, rule := range rules {
+		if strings.HasPrefix(ev.Type, "delivery.ota.") && (rule.ID != in.Rule || rule.Data["metric"] != "ota_timeout" || rule.Data["dimension"] != "terminal") {
+			continue
+		}
+		if !strings.HasPrefix(ev.Type, "delivery.ota.") && rule.Data["metric"] == "ota_timeout" {
+			continue
+		}
 		s := r.Fetch("source", Str(rule.Data, "source_id"), true)
 		if s.State != "active" || s.Data["provider"] != r.Peer {
 			continue
