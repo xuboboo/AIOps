@@ -31,7 +31,7 @@ def main():
                 )
                 page.get_by_role("button", name="库设置", exact=True).click()
                 page.get_by_role("button", name="模型引用", exact=True).click()
-                pane = page.get_by_role("dialog").last
+                pane = page.locator("dialog").filter(has_text="知识库设置 · 模型引用")
                 menu = pane.get_by_label("系统模型")
                 menu.select_option(x.model)
                 expect(menu.locator("option")).to_have_count(2)
@@ -52,6 +52,10 @@ def main():
                 assert x.count() == x.before and y.count() == y.before
                 assert not errors, errors
                 print("PASS: browser model settings, isolation, no inference requests")
+            except BaseException:
+                from browser import OUTPUT
+                page.screenshot(path=OUTPUT/"models-error.png")
+                raise
             finally:
                 browser.close()
     finally:
