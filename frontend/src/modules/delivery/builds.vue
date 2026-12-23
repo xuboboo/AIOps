@@ -63,7 +63,7 @@ onUnmounted(close)
 <code>{{a.digest}}</code></article>
 <details><summary>通知与执行历史</summary><p v-for="n in rec.notices">{{stamp(n.created_at)}} · {{short(n.recipient)}} · {{n.channel}} · {{n.status}}</p>
 <p v-for="e in rec.events">{{stamp(e.at)}} · {{e.stage}} · {{status[e.state]||e.state}}</p></details>
-<div class="row" v-if="rec.diagnosis&&can('delivery.pipeline.analyze',rec.pipeline_id)"><RouterLink v-if="can('aiops.group.analyze')" :to="{path:'/aiops/analysis',query:{build:rec.id}}">发起只读排查</RouterLink></div>
+<div class="row" v-if="rec.ended_at&&['failed','timeout','denied'].includes(rec.state)&&can('delivery.pipeline.analyze',rec.pipeline_id)&&can('delivery.group.analyze',rec.group_id)"><RouterLink v-if="can('aiops.group.analyze',rec.group_id)" :to="{path:'/aiops/analysis',query:{build:rec.id}}">发起只读排查</RouterLink></div>
 </div>
 <template #extra>
 <button type="button" v-if="active(rec.state)&&rec.state!=='cancelling'&&can('delivery.pipeline.cancel',rec.pipeline_id)" @click="dialog='cancel'"><Square/>中断</button>

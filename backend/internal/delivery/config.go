@@ -27,6 +27,7 @@ func Configure(s *Server) {
 	s.Callback("POST /hooks/delivery/git", "pipeline.trigger", hook)
 	s.API("GET", "builds", "build.list", builds)
 	s.API("GET", "builds/{id}", "build.read", build)
+	s.API("GET", "builds/{id}/analysis", "build.summary", buildSummary)
 	s.API("POST", "builds/{id}/cancel", "pipeline.cancel", cancelBuild)
 	s.API("POST", "builds/{id}/retry", "pipeline.retry", retry)
 	s.API("GET", "artifacts", "artifact.list", listArtifacts)

@@ -224,7 +224,23 @@ func build(r *Request) any {
 	row := buildRow(r, r.Resource, false)
 	pipe := loadPipe(r, Str(row, "pipeline_id"), "read", false)
 	same(r, pipe.Group, viewItems(r, pipe, "log")...)
+	row["group_id"] = pipe.Group
 	return publicBuild(r, row, true)
+}
+
+// The investigation API never returns command output, source or trigger data.
+func buildSummary(r *Request) any {
+	row := r.One(`SELECT id, pipeline_id, version, phase, state, reason, ended_at FROM builds WHERE id=$1`, r.Resource)
+	pipe := loadPipe(r, Str(row, "pipeline_id"), "read", false)
+	same(r, pipe.Group, viewItems(r, pipe, "log")...)
+	same(r, pipe.Group, viewItems(r, pipe, "analyze")...)
+	Check(OneOf(Str(row, "state"), "failed", "denied", "timeout") && row["ended_at"] != nil, "只能排查已确认结束的失败构建")
+	phase := Str(row, "phase")
+	if !OneOf(phase, "pull", "validate", "dependencies", "compile", "test", "image", "archive", "wait") {
+		phase = "dispatch"
+	}
+	return M{"id": r.Resource, "group_id": pipe.Group, "version": row["version"], "ended_at": row["ended_at"],
+		"phase": phase, "state": row["state"], "category": diagnosis(Str(row, "reason"))["category"]}
 }
 func retry(r *Request) any {
 	var v struct{ Mode string }
