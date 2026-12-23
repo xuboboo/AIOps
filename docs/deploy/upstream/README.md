@@ -4,8 +4,8 @@
 
 | 组件 | 源码与许可 | 依赖锁 |
 |---|---|---|
-| MinIO | [7aac2a2](https://github.com/minio/minio/tree/7aac2a2c5b7c882e68c1ce017d8256be2feea27f) · [AGPL-3.0](https://github.com/minio/minio/blob/7aac2a2c5b7c882e68c1ce017d8256be2feea27f/LICENSE) | [minio.mod](minio.mod) · [minio.sum](minio.sum) |
-| mc | [7394ce0](https://github.com/minio/mc/tree/7394ce0dd2a80935aded936b09fa12cbb3cb8096) · [AGPL-3.0](https://github.com/minio/mc/blob/7394ce0dd2a80935aded936b09fa12cbb3cb8096/LICENSE) | [mc.mod](mc.mod) · [mc.sum](mc.sum) |
+| MinIO | [7aac2a2](https://github.com/minio/minio/tree/7aac2a2c5b7c882e68c1ce017d8256be2feea27f) · [AGPL-3.0](https://github.com/minio/minio/blob/7aac2a2c5b7c882e68c1ce017d8256be2feea27f/LICENSE) | [minio.mod](../../../deploy/upstream/minio.mod) · [minio.sum](../../../deploy/upstream/minio.sum) |
+| mc | [7394ce0](https://github.com/minio/mc/tree/7394ce0dd2a80935aded936b09fa12cbb3cb8096) · [AGPL-3.0](https://github.com/minio/mc/blob/7394ce0dd2a80935aded936b09fa12cbb3cb8096/LICENSE) | [mc.mod](../../../deploy/upstream/mc.mod) · [mc.sum](../../../deploy/upstream/mc.sum) |
 
 2026-12-23 的 D0 构建在上述提交的 Go 模块文件基础上更新了依赖，涉及 x/net、x/crypto、压缩、gRPC、SFTP、AMQP、OpenTelemetry 等。保留上游程序源码。`scripts/shared.py` 核对模块版本与内容摘要，然后在原模块目录用 Go 1.27.5、`-modfile` 和 `-mod=readonly` 编译 Linux/amd64 二进制。依赖文件摘要、工具链或源码版本改变后必须重建。第三方服务仍需独立维护，现有 D0 组合仅用于开发和验收。
 

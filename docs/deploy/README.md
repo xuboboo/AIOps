@@ -43,7 +43,7 @@ $py = ".\.venv\Scripts\python.exe"
 - `stop`、`start` 保留容器及卷，`down` 移除容器与网络并保留命名卷。重建须同时保留对应 `.local/<项目名>/secrets`。只恢复数据库无法解开凭据。
 - `.local/<项目名>/compose.json` 是机器生成的 Compose 清单。通过 `docker compose --project-name aiops -f .local/aiops/compose.json ps` 可独立核对。避免将包含敏感配置的完整检查输出粘贴到工单。
 - 仅提供核心时无需 RabbitMQ 或 MinIO。知识、附件、制品、会话录像使用按业务隔离的桶。队列分业务和执行池授权。账号、服务证书、任务票据和操作权限分开校验。
-- 运维检查、发布与堡垒机仅允许部署者预先核对、强制受限指令的隔离目标，见 [受控目标登记](../scripts/attest.py) 和 [测试主机](../tests/sshd/)。构建节点内置 Go 1.26.12 工具链。容器构建使用独立的 [宿主构建桥](../backend/cmd/build-bridge/main.go)，默认不启动，不向业务容器挂载 Docker 套接字。该桥可调用本机 Docker，仅限可信的隔离开发机。
+- 运维检查、发布与堡垒机仅允许部署者预先核对、强制受限指令的隔离目标，见 [受控目标登记](../../scripts/attest.py) 和 [测试主机](../../tests/sshd)。构建节点内置 Go 1.26.12 工具链。容器构建使用独立的 [宿主构建桥](../../backend/cmd/build-bridge/main.go)，默认不启动，不向业务容器挂载 Docker 套接字。该桥可调用本机 Docker，仅限可信的隔离开发机。
 - 停用或切换执行节点前先冻结新任务，核对在途状态。状态未知时人工核实目标，禁止直接重试。生产升级、故障演练和外部接入需单独按 [部署明细](../00-总体架构与公共契约/deployment-details-v1.md) 验收。
 
 ## 复验
