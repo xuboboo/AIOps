@@ -109,7 +109,7 @@ class Automation(unittest.TestCase):
         a.delete('bindings/'+access)
         u.post(AUTO+'preview',self.plan(h1,h2),status=403)
         from task_analysis import investigate
-        investigate(self,a,u,g,job['id'],'job',True)
+        investigate(self,a,u,self.g,job['id'],'job',True)
         print('T03 standard job',job['request_id'],'blocked',trace)
 
     def test_host_key_preflight(self):
