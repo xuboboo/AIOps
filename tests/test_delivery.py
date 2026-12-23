@@ -144,3 +144,66 @@ class Delivery(unittest.TestCase):
             data=u.get(D+'artifacts/'+f['id']+'/download')
             self.assertEqual(f['digest'],hashlib.sha256(base64.b64decode(data['bytes'])).hexdigest())
         print('CONTAINER',result['request_id'],self.head,[s['evidence'].get('digest') for s in result['steps'] if s['kind'] in ('compile','image')])
+
+    def test_publish_rollback(self):
+        a,u,g=self.a,self.u,self.g
+        image()
+        review,_=create_user(a,[g])
+        allow_types(a,g,'asset','server','account')
+        host=LabHost(self,a,u,g,module='delivery')
+        grant_ops(a,g,'account',host.account,'read use')
+        grant_ops(a,g,'server',host.server,'read release')
+        node_id=node(a,'release',[host.server])
+        app=u.post(D+'applications',dict(name='示例应用',project_id=self.project))['id']
+        grant_ops(a,g,'application',app,'publish rollback')
+        env=u.post(D+'environments',dict(name='集成环境',application_id=app,**host.entry))['id']
+        grant_ops(a,g,'environment',env,'publish rollback')
+        path='/srv/publish/artifacts/'
+        def release(record,action='publish',approve=True):
+            body=dict(application_id=app,environment_id=env,action=action,justification='验证回滚链')
+            if action=='publish':
+                body['artifact_id']=record['id']
+            draft=u.post(D+'releases',body)
+            rid=draft['id']
+            endpoint=D+'releases/'+rid
+            data=dict(digest=draft['digest'])
+            u.post(endpoint+'/submit',data,status=403)
+            grant_ops(a,g,'release',rid,'create approve cancel')
+            u.post(endpoint+'/submit',data)
+            detail=review.get(endpoint)
+            self.assertEqual('pending',detail['state'])
+            check=dict(**data,allow=approve,reason='独立复核批准' if approve else '独立复核拒绝')
+            u.post(endpoint+'/approval',check,status=403)
+            review.post(endpoint+'/approval',{**check,'digest':'0'*64},status=409)
+            review.post(endpoint+'/approval',check)
+            result=self.terminal('releases/'+rid)
+            if not approve:
+                self.assertEqual('rejected',result['state'])
+                return
+            self.assertEqual(('succeeded',''),(result['state'],result['reason']))
+            self.assertEqual(node_id,result['node_id'])
+            self.assertEqual(record['digest'],result['proof']['after'])
+            self.assertEqual(record['digest'],run('docker','exec',host.name,'cat',path+app+'-'+env,quiet=True))
+            self.assertEqual(record['digest'],run('docker','exec',host.name,'sha256sum',path+record['digest'],quiet=True).split()[0])
+            print('VERIFIED',action,result['request_id'],record['digest'])
+            return rid
+
+        one=file(u,self.project,b'first test payload')
+        two=file(u,self.project,b'second test payload')
+        release(one,approve=False)
+        first=release(one)
+        redeliver('delivery',first)
+        second=release(two)
+        rolled=release(one,'rollback')
+        self.assertEqual(second,u.get(D+'releases/'+rolled)['previous_id'])
+        self.assertEqual(first,u.get(D+'releases/'+second)['previous_id'])
+        self.assertEqual([rolled],[r['id'] for r in u.get(D+'releases')['items'] if r['live']])
+        for record in [one,two]:
+            base=D+'artifacts/'+record['id']+'/retire'
+            self.assertTrue(u.post(base,{})['protected'])
+            u.post(base,dict(digest=record['digest']),status=409)
+        self.assertEqual([],host.received())
+
+
+if __name__=='__main__':
+    unittest.main(verbosity=2)
