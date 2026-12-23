@@ -5,6 +5,7 @@ import {FileText,BookOpen,Star,Search,Plus,Settings,Folder,ChevronRight,ChevronD
 import {auth,api,all,base,can,createGroups,put,post,safe,query,notify,short,stamp,remove,sync,copy,saveFile,ApiError,type Row} from '../../api/platformV1'
 import Empty from '../../components/platform/Empty.vue'
 import {selectResource} from '../operations'
+import Ask from '../../platform/Ask.vue'
 import PageHeader from '../../components/platform/PageHeader.vue'
 import Modal from '../../components/platform/Modal.vue'
 import CheckList from '../../components/platform/CheckList.vue'
@@ -206,6 +207,7 @@ onBeforeUnmount(()=>clearTimeout(timer))
  </form>
  <section class="card pad stack" v-if="hits">
   <div class="block-head"><h2>找到 {{hits.total}} 篇文档</h2><button class="link" @click="hits=undefined">关闭搜索</button></div>
+  <Ask v-if="auth.user?.admin&&hits.total" mode="knowledge" :context="hits.items.slice(0,4).map((v:Row,i:number)=>(i+1)+'. '+v.heading+' '+v.excerpt).join('\n')"/>
   <p class="warning" v-if="hits.unavailable">{{hits.unavailable}} 篇文档的索引不可用，仍可通过目录阅读。</p>
   <Empty v-if="!hits.total" title="没有匹配的文档" hint="请更换关键词或调整筛选条件"/>
   <div class="hit" v-for="h in hits.items" :key="h.document">

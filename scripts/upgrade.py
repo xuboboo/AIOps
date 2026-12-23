@@ -74,6 +74,10 @@ def upgrade(port):
     if (d.file.read_bytes(), d.lock.read_bytes()) != (old_config, old_lock):
         raise RuntimeError("Concurrent deployment detected. No changes made.")
 
+    from bootstrap import Bootstrap
+    d.bootstrap = Bootstrap(d.where, ["platform"])
+    d.migrate("platform")
+
     def apply():
         d.compose(
             "up", "-d", "--no-deps", "--wait", "--wait-timeout", "100", *components

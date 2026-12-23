@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {ref,computed,onMounted} from 'vue'
 import {Plus,RefreshCw} from '@lucide/vue'
+import Models from './Models.vue'
 import PageHeader from '../components/platform/PageHeader.vue'
 import Empty from '../components/platform/Empty.vue'
 import Modal from '../components/platform/Modal.vue'
@@ -32,6 +33,7 @@ onMounted(load)
 </script>
 <template>
 <PageHeader title="连接管理" description="选择已批准的目标，按模块及用途登记引用。"><button @click="load"><RefreshCw/>刷新</button><button class="primary" @click="edit('新增连接')"><Plus/>新增连接</button></PageHeader>
+<Models/>
 <nav class="tabs"><button v-for="k in kinds" :key="k[0]" :class="{active:k[0]===kind}" @click="kind=k[0]">{{k[1]}}</button></nav>
 <section class="card">
  <div v-if="visible.length&&!failure" class="table-wrap"><table><thead><tr><th>连接 / 目标</th><th>类型</th><th>状态</th><th>上次探测</th><th>引用</th><th>操作</th></tr></thead>

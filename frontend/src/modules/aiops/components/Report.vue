@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {ref,computed} from 'vue'
+import Ask from '../../../platform/Ask.vue'
 import {useRouter} from 'vue-router'
 import {phases,states,categories} from './taskLabels'
 import {ExternalLink,ThumbsUp,ThumbsDown,History,Search,FileText} from '@lucide/vue'
@@ -43,6 +44,7 @@ function jump(v:Row){
    <small v-if="c.missing.length">{{c.missing.join(' · ')}}</small>
   </div>
  </template>
+ <Ask v-if="auth.user?.admin" mode="analysis" :context="run.evidence.slice(0,10).map((e:Row)=>[e.evidence_id,e.alias,e.metric,e.value,e.unit,e.state,e.phase,e.direction].filter(x=>x!=null).join(' ')).join('\n')"/>
  <h2>事实与时间线</h2>
  <div v-for="e in ordered" :key="e.evidence_id" class="evidence">
   <div class="block-head"><b>{{e.evidence_id}}　{{labels[e.kind]}} · {{e.alias}} · {{categories[e.metric]||e.metric}}</b>

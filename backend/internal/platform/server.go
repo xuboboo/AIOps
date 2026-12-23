@@ -22,6 +22,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, key []byte) *Server {
 	s := &Server{pool: pool, mux: http.NewServeMux(), config: Watch(ctx, pool, "platform"), client: Client(), key: key}
 	s.config.Probes(s.mux, nil)
 	s.identityRoutes()
+	s.inferenceRoutes()
 	s.adminRoutes()
 	s.accessRoutes()
 	s.messageRoutes()
