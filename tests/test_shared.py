@@ -13,6 +13,20 @@ class Shared(unittest.TestCase):
         DEPLOY.bootstrap=Bootstrap(DEPLOY.where,['platform','rabbitmq','minio'])
         cls.storage,cls.broker=credentials(DEPLOY.bootstrap)
 
+    def test_runtime_identities(self):
+        self.assertEqual('bastion,delivery,itsm,knowledge',DEPLOY.sql(
+            "SELECT string_agg(service,',' ORDER BY service) FROM platform.workload_secrets WHERE purpose='storage'"))
+        for name, pool in [('ops-worker','runner-ops'),('build-runner','runner-build'),
+                           ('release-runner','runner-release'),('session-gateway','session')]:
+            info=json.loads(run('docker','inspect',DEPLOY.name+'-'+name+'-1',quiet=True))[0]
+            self.assertEqual({DEPLOY.name+'_'+pool},set(info['NetworkSettings']['Networks']))
+            self.assertEqual('65532:65532',info['Config']['User'])
+            self.assertEqual(['ALL'],info['HostConfig']['CapDrop'])
+            self.assertTrue(info['HostConfig']['ReadonlyRootfs'])
+            self.assertEqual(['/run/secrets'],[m['Destination'] for m in info['Mounts'] if m['Type']=='bind'])
+            self.assertFalse((STORE/name/'db_runtime').exists())
+            self.assertFalse((STORE/name/'vault_key').exists())
+
     def test_s3_acl(self):
         commands = ['set +x']
         for name in ['itsm','knowledge']:

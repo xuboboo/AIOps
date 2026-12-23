@@ -14,8 +14,8 @@ const (
 	Native    = "native-package"
 	Container = "container-package"
 	Release   = "release-package"
-	Toolchain = "go1.26.11"
-	Image     = "golang@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0"
+	Toolchain = "go1.26.12"
+	Image     = "golang@sha256:a446c5af8caa4baa7ca94c57ed5c790ad749df3e5795c2fbf429c54c6488655a"
 )
 
 var Label = regexp.MustCompile(`^[A-Za-z0-9][a-zA-Z0-9_.-]{0,63}$`)

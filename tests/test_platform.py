@@ -92,6 +92,14 @@ class Core(unittest.TestCase):
         a.delete('credentials/'+k['id'])
 
     def test_db_security(self):
+        self.assertEqual('0',DEPLOY.sql("SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL"))
+        self.assertEqual('host:reject,hostssl:scram-sha-256,host:reject',DEPLOY.sql("""
+            SELECT string_agg(type || ':' || auth_method, ',' ORDER BY rule_number)
+            FROM pg_hba_file_rules WHERE type <> 'local'"""))
+        result=DEPLOY.sql("""
+            SELECT count(*) FROM pg_stat_ssl s JOIN pg_stat_activity a USING(pid)
+            WHERE a.usename LIKE '%_app' AND NOT ssl""")
+        self.assertEqual('0',result)
         self.assertEqual('f|f|f',DEPLOY.sql("""SELECT has_table_privilege('platform_app','platform.module_catalog','UPDATE'),
          has_table_privilege('platform_app','platform.platform_business_audit','DELETE'),
          has_schema_privilege('platform_app','platform','CREATE')"""))

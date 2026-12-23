@@ -43,7 +43,7 @@ def go_environment():
     if not shutil.which('go') and Path('D:/go-toolchain/go/bin/go.exe').exists():
         env['PATH'] = 'D:/go-toolchain/go/bin' + os.pathsep + env['PATH']
         env['GOPATH'] = 'D:/go-toolchain/gopath'
-    env.update(GOOS='linux', GOARCH='amd64', CGO_ENABLED='0', GOMAXPROCS='4',
+    env.update(GOTOOLCHAIN='go1.27.5', GOOS='linux', GOARCH='amd64', CGO_ENABLED='0', GOMAXPROCS='4',
                GOCACHE=str(LOCAL / 'go-cache'))
     return env
 
@@ -105,8 +105,17 @@ def core_config(images, port):
                  entrypoint=['/bin/sh', '-ec', """cp /bootstrap/tls.key /var/lib/postgresql/server.key
 chown postgres:postgres /var/lib/postgresql/server.key
 chmod 600 /var/lib/postgresql/server.key
+# Only socket-local administrative access and encrypted app connections.
+cat > /var/lib/postgresql/hba.conf <<'RULES'
+local   all      postgres       trust
+host    all      postgres  all  reject
+hostssl postgres all       all  scram-sha-256
+host    all      all       all  reject
+RULES
+chown postgres:postgres /var/lib/postgresql/hba.conf
+chmod 600 /var/lib/postgresql/hba.conf
 export POSTGRES_PASSWORD_FILE=/bootstrap/password
-exec /usr/local/bin/docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/bootstrap/tls.crt -c ssl_key_file=/var/lib/postgresql/server.key -c ssl_min_protocol_version=TLSv1.2 -c log_min_error_statement=panic -c log_parameter_max_length_on_error=0 -c max_connections=160"""],
+exec /usr/local/bin/docker-entrypoint.sh postgres -c hba_file=/var/lib/postgresql/hba.conf -c ssl=on -c ssl_cert_file=/bootstrap/tls.crt -c ssl_key_file=/var/lib/postgresql/server.key -c ssl_min_protocol_version=TLSv1.2 -c log_min_error_statement=panic -c log_parameter_max_length_on_error=0 -c max_connections=160"""],
                  healthcheck={'test':['CMD','pg_isready','-U','postgres'], 'interval':'3s','timeout':'3s','retries':20})
     config = {'services': {'postgres': pg}, 'volumes': {'database': {}},
               'networks': {'data': {'internal': True}, 'control': {'internal': True}, 'ingress': {}}}

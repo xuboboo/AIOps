@@ -16,7 +16,8 @@ SOURCES = {
     'minio':'v0.0.0-20260212201848-7aac2a2c5b7c',
     'mc':'v0.0.0-20250813083541-7394ce0dd2a8',
 }
-STORE = ['knowledge','itsm','automation','delivery','bastion','session-gateway','build-runner','release-runner','ops-worker']
+STORE = ['knowledge','itsm','delivery','bastion']
+RETIRED_STORE = ['automation','session-gateway','build-runner','release-runner','ops-worker']
 EVENTS = ['asset','alert','itsm','automation','delivery','platform']
 POOLS = {'ops-worker':'ops','build-runner':'build','release-runner':'release'}
 LINKS = [('alert','itsm','alert.incident.*.v1'), ('automation','alert','automation.failure.escalated.v1'),
@@ -30,14 +31,15 @@ def tooling():
     for tool,version in SOURCES.items():
         path = tools/tool
         signature = tools/(tool+'.version')
-        if not path.exists() or not signature.exists() or signature.read_text()!=version+' '+sha(path.read_bytes()):
+        build_key=version+' '+go_environment()['GOTOOLCHAIN']+' '
+        if not path.exists() or not signature.exists() or signature.read_text()!=build_key+sha(path.read_bytes()):
             print('Building upstream',tool,version,flush=True)
             env = go_environment()
             module = json.loads(run('go','mod','download','-json',f'github.com/minio/{tool}@{version}',env=env,quiet=True))
             if module['Version']!=version or not module['Sum'].startswith('h1:'):
                 raise RuntimeError("unverified source")
             run('go','build','-trimpath','-buildvcs=false','-ldflags=-s -w','-o',path,'.',cwd=module['Dir'],env=env,timeout=2400)
-            signature.write_text(version+' '+sha(path.read_bytes()))
+            signature.write_text(build_key+sha(path.read_bytes()))
     stage=LOCAL/'build/minio'
     (stage/'data').mkdir(parents=True,exist_ok=True)
     shutil.copyfile(tools/'minio',stage/'minio')
@@ -59,11 +61,12 @@ def credentials(b):
 
 def escrow(d):
     b=d.bootstrap
-    sql=[]
+    sql=["DELETE FROM platform.workload_secrets WHERE purpose='storage' AND service IN (" +
+         ','.join(f"'{who}'" for who in RETIRED_STORE) + ');']
     storage,broker=credentials(b)
     for purpose,records in [('storage',storage),('broker',broker)]:
         for name,value in records.items():
-            if name not in d.actors and (name not in POOLS or purpose=='storage'):
+            if name not in d.actors and name not in d.workers:
                 continue
             sealed=b.seal(name+'/'+purpose,json.dumps(value))
             sql.append(f"INSERT INTO platform.workload_secrets(service,purpose,cipher) VALUES('{name}','{purpose}',decode('{sealed}','hex')) ON CONFLICT DO NOTHING;")
@@ -166,7 +169,11 @@ def initialize(d):
     password=b.secret('minio/root-password')
     init=f'/mc alias set local https://minio:9000 {root} {password} --api S3v4 >/dev/null\n'
     script=[init,"/mc ready local >/dev/null"]
+    for name in RETIRED_STORE:
+        script.append(f"if /mc admin user info local app-{name} >/dev/null 2>&1; then /mc admin user disable local app-{name}; fi")
     for name,cred in credentials(b)[0].items():
+        if name not in d.actors:
+            continue
         bucket,user,pwd=cred['bucket'],cred['access'],cred['secret']
         policy={'Version':'2012-10-17','Statement':[
             {'Effect':'Allow','Action':['s3:GetBucketLocation','s3:ListBucket'],'Resource':['arn:aws:s3:::'+bucket]},

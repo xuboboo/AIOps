@@ -24,7 +24,7 @@ import (
 const compile = `set -eu
 umask 077
 cd /work
-test "$(go env GOVERSION)" = "go1.26.11"
+test "$(go env GOVERSION)" = "go1.26.12"
 test ! -e /var/run/docker.sock
 test ! -e /run/secrets/tls.key
 cat >main.go

@@ -22,7 +22,7 @@ function pick(){
   <label>构建超时（秒）<input v-model.number="r.timeout_seconds" type="number" min="5" max="600" required></label>
   <label class="full">构建标记选项（逗号分隔，首项为默认值）<input v-model.lazy="parameters" required></label>
  </div>
- <div class="notice">Linux / amd64 · Go 1.26.11 · 独立临时目录 · 无共享缓存。镜像步骤须有 BuildKit 能力，原生任务仅限专用节点。</div>
+ <div class="notice">Linux / amd64 · Go 1.26.12 · 独立临时目录 · 无共享缓存。镜像步骤须有 BuildKit 能力，原生任务仅限专用节点。</div>
  <div class="step-row" v-for="(s,i) in r.steps" :key="i">
   <b>{{Number(i)+1}}</b><span>{{steps[s.kind]}}</span>
   <input v-if="s.kind==='wait'" type="number" min="1" max="60" required v-model.number="s.seconds" aria-label="等待秒数">
