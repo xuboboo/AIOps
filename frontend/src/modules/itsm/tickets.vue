@@ -33,15 +33,15 @@ async function load(n=1){
  })
 }
 function change(key:string){
- tab.value=key;queryForm.value={};historyAll.value=false;load()
+ tab.value=key;queryForm.value={};historyAll.value=false;router.replace({path:'/itsm/tickets',query:{tab:key}});load()
 }
 function close(){
  file.value=undefined
  if(item.value&&dialog.value!=='detail'){dialog.value='detail';return}
  item.value=undefined;dialog.value=''
- if(route.query.id)router.replace({path:'/itsm/tickets'})
+ if(route.query.id)router.replace({path:'/itsm/tickets',query:{tab:tab.value}})
 }
-function detail(id:string){return router.push({path:'/itsm/tickets',query:{id}})}
+function detail(id:string){return router.push({path:'/itsm/tickets',query:{id,tab:tab.value}})}
 async function read(){
  const id=route.query.id
  if(!id){item.value=undefined;dialog.value='';return}
@@ -100,7 +100,8 @@ watch(()=>route.query.id,read)
 onMounted(async()=>{
  await safe(async()=>{options.value=await api(url+'options')})
  if(route.query.incident_id){tab.value='history';historyAll.value=true;queryForm.value.incident_id=route.query.incident_id}
- else if(!permits('apply').length)tab.value='pending'
+ else if(typeof route.query.tab==='string'&&Object.hasOwn(tabs,route.query.tab))tab.value=route.query.tab
+ else if(!permits('apply').length||permits('handle').length)tab.value='pending'
  await load();await read()
 })
 </script>
@@ -129,7 +130,7 @@ onMounted(async()=>{
    <label class="check"><input type="checkbox" v-model="queryForm.time" true-value="closed" false-value="created">按关闭时间筛选</label>
   </div>
  </form>
- <Empty v-if="error" error/><Empty v-else-if="!page.items.length" :title="tab==='pending'?'暂无待办工单':'暂无匹配的工单'"/>
+ <Empty v-if="error" error/><Empty v-else-if="!page.items.length" :title="tab==='pending'?'暂无待办工单':'暂无匹配的工单'" :hint="tab==='mine'&&permits('apply').length?'点击右上角新建工单。已关闭的申请也可在历史工单中检索。':tab==='pending'?'可领取的工单、分派给你的任务和待确认的处理结果会显示在这里。':'请更换筛选条件。'"/>
  <div v-else class="table-wrap"><table><thead><tr><th>工单号与标题</th><th>类型</th><th>状态</th><th>申请人</th><th>处理人 / 组</th><th>提交时间</th><th></th></tr></thead>
  <tbody><tr v-for="v in page.items" :key="v.id"><td><button class="link" @click="detail(v.id)">{{v.title}}</button><small class="subline">{{v.number}}</small></td>
  <td>{{categories[v.category]}}<small class="subline">{{levels[v.urgency]}}</small></td><td><span class="tag" :class="{ok:v.status==='closed'}">{{queues[v.queue]||statuses[v.status]}}</span></td>
