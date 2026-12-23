@@ -4,6 +4,7 @@ import {useRoute,useRouter} from 'vue-router'
 import {FileText,BookOpen,Star,Search,Plus,Settings,Folder,ChevronRight,ChevronDown,History,Trash2,Upload as UploadIcon,ArrowLeft,Download,Link2} from '@lucide/vue'
 import {auth,api,all,base,can,createGroups,put,post,safe,query,notify,short,stamp,remove,sync,copy,saveFile,ApiError,type Row} from '../../api/platformV1'
 import Empty from '../../components/platform/Empty.vue'
+import {selectResource} from '../operations'
 import PageHeader from '../../components/platform/PageHeader.vue'
 import Modal from '../../components/platform/Modal.vue'
 import CheckList from '../../components/platform/CheckList.vue'
@@ -220,6 +221,7 @@ onBeforeUnmount(()=>clearTimeout(timer))
   <div class="shelf">
    <section v-for="v in list" :key="v.id" class="card pad stack">
     <div class="block-head"><span class="iconbox"><BookOpen/></span>
+     <button class="link" v-if="auth.user?.admin" @click="selectResource(v)">授权</button>
      <button class="icon" v-if="allowed('manage',v.id)" @click="editLibrary(v)" aria-label="库设置"><Settings/></button>
      <button v-if="v.state==='active'" class="icon" @click="safe(async()=>{await put(libs+'/'+v.id+'/personal',{favorite:!v.data.favorite});await load()})" aria-label="收藏"><Star :style="v.data.favorite?{color:'var(--amber)',fill:'currentColor'}:{}"/></button>
     </div>
