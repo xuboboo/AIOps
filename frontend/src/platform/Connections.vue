@@ -28,6 +28,11 @@ function save(){
  return change(()=>post('models',form.value))
 }
 function drop(c:Row){if(confirm('确认删除连接？外部数据将保留。'))change(()=>remove('connections/'+c.id))}
+const db=ref<Row>()
+function status(c:Row){
+ busy.value=true
+ safe(async()=>{db.value={...await post('connections/'+c.id+'/database-status'),name:c.name}}).finally(()=>busy.value=false)
+}
 function probe(c:Row){change(async()=>{const result=await post('connections/'+c.id+'/test');notify(result.healthy?'探测成功':'探测失败',result.healthy?'ok':'error')})}
 onMounted(load)
 </script>
@@ -40,7 +45,7 @@ onMounted(load)
  <tbody><tr v-for="c in visible" :key="c.id"><td>{{c.name}}<small>{{c.target_name}}</small></td><td>{{c.provider}}</td>
  <td><span class="tag" :class="{ok:c.enabled}">{{c.enabled?'启用':'停用'}}</span></td>
  <td>{{c.healthy===null?'未验证':c.healthy?'成功':'失败'}}<small>{{stamp(c.tested_at)}}</small></td><td>{{c.refs.length}}</td>
- <td><button class="link" :disabled="!c.enabled||busy" @click="probe(c)">测试</button><button class="link" @click="edit('引用管理',c)">引用</button>
+ <td><button class="link" :disabled="!c.enabled||busy" @click="probe(c)">测试</button><button v-if="c.provider==='postgres'" type="button" class="link" :disabled="!c.enabled||busy" @click="status(c)">数据库状态</button><button class="link" @click="edit('引用管理',c)">引用</button>
  <button class="link" @click="copy(c.id)">复制 ID</button>
  <button class="link" v-if="kind==='model'" @click="edit('登记模型',c)">添加模型</button>
  <button class="link" @click="change(()=>put('connections/'+c.id,{enabled:!c.enabled}))">{{c.enabled?'停用':'启用'}}</button><button class="link red" @click="drop(c)">删除</button></td>
@@ -53,6 +58,16 @@ onMounted(load)
  <tbody><tr v-for="m in models" :key="m.model_id+m.version"><td>{{m.name}}<small>{{m.model_id}}</small></td><td>v{{m.version}}</td><td>{{m.input_price??'未知'}} / {{m.output_price??'未知'}}</td><td>{{stamp(m.effective_at)}}</td>
  <td><button class="link" @click="edit('登记模型');Object.assign(form,m);delete form.effective_at">新增版本</button></td></tr></tbody></table></div>
  <Empty v-else/></section>
+<Modal v-if="db" title="PostgreSQL 数据库状态" readonly @close="db=undefined">
+ <div class="stack">
+  <h2>{{db.name}} · {{db.version}}</h2>
+  <p>{{db.replica?'恢复中或只读副本':'非恢复状态'}} · 已运行 {{Math.floor(db.uptime_seconds/60)}} 分钟</p>
+  <p>数据库占用 {{(db.bytes/1048576).toFixed(2)}} MiB</p>
+  <p>当前连接 {{db.connections}} · 可见的活跃连接（不含本次检查） {{db.active}}</p>
+  <p>统计周期内死锁 {{db.deadlocks}} 次</p>
+  <small>采集时间 {{stamp(db.checked_at)}}。统计结果受数据库账号可见范围限制。</small>
+ </div>
+</Modal>
 <Modal v-if="show" :title="show" @close="show=''" @submit="save" :busy="busy" :readonly="show==='新增连接'&&!targets.length">
  <div v-if="show==='新增连接'" class="stack">
   <p class="notice" v-if="!targets.length">尚无获批目标。请先在安全与审计中托管凭据，由部署方登记可信目标。</p>

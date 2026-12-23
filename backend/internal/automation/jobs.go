@@ -167,7 +167,10 @@ func public(row M) M {
 	return row
 }
 func listJobs(r *Request) any {
-	rows := r.Rows(`SELECT * FROM jobs WHERE ($1='' OR state=$1) AND ($2='' OR group_id=$2)
+	rows := r.Rows(`SELECT jobs.*,
+ EXISTS(SELECT 1 FROM outcomes o WHERE o.job_id=jobs.id AND o.state='succeeded'
+ AND ((check_name='space' AND value>=80) OR (check_name='uptime' AND value<300))) AS finding
+ FROM jobs WHERE ($1='' OR state=$1) AND ($2='' OR group_id=$2)
  AND ($3='' OR template_id=$3) AND ($4='' OR strpos(lower(snapshot->>'name'),lower($4))>0 OR request_id=$4)
  ORDER BY created_at DESC`, r.Query("state"), r.Query("group"), r.Query("template"), r.Query("q"))
 	out := []M{}
@@ -182,6 +185,7 @@ func detail(r *Request) any {
 	row := load(r, r.Resource, false)
 	Visible(visibleJob(r, row))
 	row["steps"] = r.Rows("SELECT * FROM outcomes WHERE job_id=$1 ORDER BY batch,server_id,step", r.Resource)
+	compare(r, row, row["steps"].([]M))
 	row["events"] = r.Rows("SELECT * FROM job_events WHERE job_id=$1 ORDER BY at", r.Resource)
 	row["notices"] = r.Notices(r.Resource)
 	return public(row)

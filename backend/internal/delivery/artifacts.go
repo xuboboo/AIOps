@@ -28,6 +28,7 @@ func upload(r *Request) any {
 	same(r, project.Group, r.Item("project", "artifacts", project.ID), r.Item("project", "upload", project.ID))
 	Require(in.Name == filepath.Base(in.Name) && !strings.ContainsAny(in.Name, "/\\\n\r:") && !strings.Contains(in.Name, "..") &&
 		OneOf(strings.ToLower(filepath.Ext(in.Name)), ".bin", ".zip", ".tar", ".json", ".txt", ".md"), "请输入无目录的归档文件名")
+	Require(!strings.HasSuffix(strings.ToLower(strings.TrimSpace(in.Name)), ".config.json"), "请使用新建配置入口校验并归档配置文件")
 	out := archive(r, in.Project, "", r.Subject, Text(in.Name, 96), "file", in.Bytes, "")
 	r.Resource = Str(out, "id")
 	r.Status = 201

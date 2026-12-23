@@ -119,6 +119,15 @@ class Automation(unittest.TestCase):
         row=self.wait(url,['succeeded'],seconds=75)
         self.assertEqual(['inspect-health','inspect-space'],host.received())
         self.assertEqual(2,len(row['steps']))
+        self.assertEqual('normal',row['steps'][0]['assessment'])
+        self.assertEqual('baseline',row['steps'][0]['change'])
+        second,_=self.submit(host,timeout_seconds=30)
+        current=self.wait(second,['succeeded'],seconds=75)
+        self.assertEqual(job['id'],current['baseline']['id'])
+        self.assertEqual('stable',current['steps'][0]['change'])
+        self.assertEqual(row['steps'][1]['value'],current['steps'][1]['previous_value'])
+        self.a.put(f'groups/{self.g}/members/{self.u.user}',dict(attached=False))
+        self.u.get(second,status=404)
 
     def test_host_key_preflight(self):
         h1,h2=self.hosts(bad_key=True)

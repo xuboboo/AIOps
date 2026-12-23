@@ -150,6 +150,12 @@ class Delivery(unittest.TestCase):
         print('CONTAINER',result['request_id'],self.head,[s['evidence'].get('digest') for s in result['steps'] if s['kind'] in ('compile','image')])
 
     def test_publish_rollback(self):
+        self.exercise_release(config_mode=False)
+
+    def test_config_rollback(self):
+        self.exercise_release(config_mode=True)
+
+    def exercise_release(self,config_mode):
         a,u,g=self.a,self.u,self.g
         image()
         review,_=create_user(a,[g])
@@ -192,13 +198,28 @@ class Delivery(unittest.TestCase):
             print('VERIFIED',action,result['request_id'],record['digest'])
             return rid
 
-        one=file(u,self.project,b'first test payload')
-        two=file(u,self.project,b'second test payload')
+        if config_mode:
+            def config(content,status=201):
+                return u.post(D+'artifacts/settings',dict(project_id=self.project,name='timeouts',content=content),status=status)
+            for text in ['{"token":"no"}','{"limit":1,"limit":2}','{"limit":{}}','{"limit":1} true']:
+                config(text,400)
+            one=config('{"enabled":true,"limit":30}')
+            two=config('{"limit":60,"retries":2}')
+        else:
+            one=file(u,self.project,b'first test payload')
+            two=file(u,self.project,b'second test payload')
         release(one,approve=False)
         first=release(one)
         redeliver('delivery',first)
         second=release(two)
+        if config_mode:
+            diff=review.get(D+'releases/'+second+'/settings')
+            self.assertEqual(diff['digest'],two['digest'])
+            self.assertEqual(['removed','changed','added'],[v['operation'] for v in diff['changes']])
+            self.assertEqual(60,diff['changes'][1]['after'])
         rolled=release(one,'rollback')
+        if config_mode:
+            self.assertEqual(30,u.get(D+'releases/'+rolled+'/settings')['changes'][1]['after'])
         self.assertEqual(second,u.get(D+'releases/'+rolled)['previous_id'])
         self.assertEqual(first,u.get(D+'releases/'+second)['previous_id'])
         self.assertEqual([rolled],[r['id'] for r in u.get(D+'releases')['items'] if r['live']])

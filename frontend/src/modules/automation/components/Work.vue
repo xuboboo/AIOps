@@ -7,6 +7,7 @@ import Modal from '../../../components/platform/Modal.vue'
 import PageHeader from '../../../components/platform/PageHeader.vue'
 import Pager from '../../../components/platform/Pager.vue'
 import Empty from '../../../components/platform/Empty.vue'
+import Inspection from './Inspection.vue'
 import Launch from './Launch.vue'
 import Scope from './Scope.vue'
 const {page}=defineProps<{page:string}>()
@@ -15,6 +16,26 @@ const names:Row={templates:'标准作业',workbench:'自动化工作台',approva
 const states:Row={draft:'草稿',disabled:'停用',active:'已启用',pending:'待审批',accepted:'已通过',rejected:'已驳回',expired:'已过期',queued:'等待调度',waiting:'排队中',running:'执行中',cancelling:'取消中',cancelled:'已取消',succeeded:'成功',failed:'失败',partial:'部分完成',denied:'已拦截',timeout:'超时',unknown:'待核验',skipped:'未执行'}
 const errors:Row={connection:'网络连接失败',host_identity:'主机身份不匹配',account:'受限账号认证失败',authorization:'执行授权已失效',authorization_or_node:'授权、目标范围或节点状态已变化',approval:'审批失效',policy:'策略拦截',check_failed:'检查未通过',invalid_result:'输出不符合约定',stopped:'已停止后续步骤',lost_result:'未收到结果，需人工复核',unknown:'远端结果待核验',timeout:'步骤超时，需核实远端结果'}
 const checks:Row={health:'健康响应',uptime:'运行时长',space:'系统盘使用率'}
+const days=ref(30),reference=ref(0)
+const rankings=ref<{name:string,count:number}[]>([]),failures=ref<{name:string,count:number}[]>([])
+function top(items:Row[],key:(item:Row)=>string,name:(item:Row)=>string){
+ const frequencies=new Map<string,{name:string,count:number}>()
+ for(const item of items){
+  const id=key(item),entry=frequencies.get(id)||{name:name(item),count:0}
+  entry.count++
+  frequencies.set(id,entry)
+ }
+ return [...frequencies.values()].sort((a,b)=>b.count-a.count).slice(0,5)
+}
+function compareProgram(program:Row){
+ const original=version.value?.data.versions.find((v:Row)=>v.version===reference.value)?.program
+ if(!original)return ''
+ const differences=[]
+ if(original.engine!==program.engine)differences.push('引擎 '+original.engine+' → '+program.engine)
+ if(original.risk!==program.risk)differences.push('风险 '+original.risk+' → '+program.risk)
+ if(original.checks.join()!==program.checks.join())differences.push('步骤 '+original.checks.map((k:string)=>checks[k]).join('、')+' → '+program.checks.map((k:string)=>checks[k]).join('、'))
+ return differences.join('；')||'执行内容相同'
+}
 const data=ref<Row>({page:1,page_size:10,total:0,items:[]}),counts=ref<Row>({}),q=ref(''),filter=ref('')
 const groups=computed(()=>createGroups('automation.template.create'))
 const templates=page==='templates',approval=page==='approvals'
@@ -30,8 +51,13 @@ async function load(n=1){
  error.value=!await safe(async()=>{
   data.value=await api(root+path+'?'+query({page:n,page_size:10,q:q.value,state:approval?'pending':filter.value}))
   if(page==='workbench'){
-   const items=await all(root+'jobs')
-   counts.value={running:items.filter(pending).length,pending:items.filter(v=>v.state==='pending').length,succeeded:items.filter(v=>v.state==='succeeded').length,failed:items.filter(v=>['failed','partial','denied','unknown'].includes(v.state)).length}
+   const cutoff=Date.now()-days.value*86400000
+   const items=(await all(root+'jobs')).filter(v=>Date.parse(v.created_at)>=cutoff)
+   const completed=items.filter(v=>['succeeded','partial','failed','unknown','timeout'].includes(v.state))
+   const durations=completed.filter(v=>v.started_at&&v.ended_at).map(v=>Date.parse(v.ended_at)-Date.parse(v.started_at))
+   rankings.value=top(items,v=>v.template_id,v=>v.snapshot.name)
+   failures.value=top(items.filter(v=>['failed','partial','denied','unknown','timeout'].includes(v.state)),v=>v.reason,v=>errors[v.reason]||v.reason||'未返回原因')
+   counts.value={finding:items.filter(v=>v.finding).length,rate:completed.length?(100*completed.filter(v=>v.state==='succeeded').length/completed.length).toFixed(1)+'%':'—',duration:durations.length?(durations.reduce((a,b)=>a+b,0)/durations.length/1000).toFixed(1)+' 秒':'—',running:items.filter(pending).length,pending:items.filter(v=>v.state==='pending').length,succeeded:items.filter(v=>v.state==='succeeded').length,failed:items.filter(v=>['failed','partial','denied','unknown','timeout'].includes(v.state)).length}
   }
   if(approval){
    const list=await all(root+'templates')
@@ -47,7 +73,7 @@ function edit(v?:Row,script?:Row){
  dialog.value='edit'
 }
 async function inspect(v:Row){
- await safe(async()=>{version.value=await api(root+'templates/'+v.id);dialog.value='versions'})
+ await safe(async()=>{version.value=await api(root+'templates/'+v.id);reference.value=version.value?.data.active||version.value?.data.versions.at(-1)?.version;dialog.value='versions'})
 }
 async function detail(id:string,refresh=false){
  clearTimeout(timer)
@@ -78,13 +104,13 @@ function review(s:Row,decision:string){
 function approve(accept:boolean){
  if(job.value)return change('jobs/'+job.value.id+'/approval',{digest:job.value.digest,accept},accept?'已进入调度':'已驳回')
 }
-async function retry(previous:Row){
+async function retry(previous:Row,server?:string){
  busy.value=true
  await safe(async()=>{
   const t=await api(root+'templates/'+previous.template_id)
   if(!t.data.active||t.data.active!==previous.version){notify('原模板版本不再生效，请从模板页重新发起','error');return}
   close()
-  launch.value={...t,retry:previous}
+  launch.value={...t,retry:previous,server}
  })
  busy.value=false
 }
@@ -101,8 +127,15 @@ onUnmounted(close)
  <router-link v-if="page==='workbench'&&can('automation.template.read')" to="/automation/templates">选择作业<ArrowRight/></router-link>
 </PageHeader>
 <div class="stack">
+ <div v-if="page==='workbench'" class="toolbar"><b>按提交时间统计</b><select v-model.number="days" aria-label="统计范围" @change="load()"><option v-for="d in [1,7,30,90]" :value="d" :key="d">近 {{d}} 天</option></select><small>执行成功率按已结束的执行计算，不含取消和审批拦截。下方列表保留全部历史。</small></div>
  <div v-if="page==='workbench'" class="summary">
-  <section class="card pad" v-for="(label,k) in {running:'执行与排队',pending:'待审批',succeeded:'成功',failed:'失败、拦截或待核验'}" :key="k"><small>{{label}}</small><h2>{{counts[k]??'—'}}</h2></section>
+  <section class="card pad" v-for="(label,k) in {running:'执行与排队',pending:'待审批',succeeded:'成功',failed:'失败、拦截或待核验',finding:'存在资源风险的作业',rate:'执行成功率',duration:'平均执行耗时'}" :key="k"><small>{{label}}</small><h2>{{counts[k]??'—'}}</h2></section>
+ </div>
+ <div class="fields" v-if="page==='workbench'&&!error">
+  <section v-for="block in [{title:'高频作业',rows:rankings},{title:'失败及拦截原因',rows:failures}]" :key="block.title" class="card stack pad">
+   <h2>{{block.title}}</h2><small v-if="!block.rows.length">所选时间内暂无记录</small>
+   <div class="block-head" v-for="(row,index) in block.rows" :key="index"><span>{{row.name}}</span><strong>{{row.count}} 次</strong></div>
+  </section>
  </div>
  <section class="card stack pad" v-if="approval">
   <h2>待审核脚本</h2>
@@ -130,7 +163,7 @@ onUnmounted(close)
     <tbody><tr v-for="v in data.items" :key="v.id">
      <td><b>{{v.snapshot.name}}</b><small>{{short(v.id)}} · V{{v.version}}</small></td>
      <td>{{v.snapshot.targets.length}} 台 · {{Math.ceil(v.snapshot.targets.length/v.snapshot.parameters.batch_size)}} 批</td>
-     <td>{{v.snapshot.risk}}</td><td><span :class="['tag',{ok:v.state==='succeeded',bad:['denied','failed','partial','unknown'].includes(v.state)}]">{{states[v.state]}}</span></td>
+     <td>{{v.snapshot.risk}}</td><td><span :class="['tag',{ok:v.state==='succeeded',bad:['denied','failed','partial','unknown'].includes(v.state)}]">{{states[v.state]}}</span> <span class="tag bad" v-if="v.finding">资源风险</span></td>
      <td>{{stamp(v.created_at)}}</td>
      <td><div class="toolbar"><button class="link" @click="detail(v.id)">{{approval?'核对审批':'详情'}}<ArrowRight/></button>
       <button v-if="allowCancel(v)" class="link" @click="interrupt(v)"><Square/>取消</button></div></td>
@@ -155,9 +188,11 @@ onUnmounted(close)
 </Modal>
 <Modal v-if="dialog==='versions'&&version" :busy="busy" :title="version.name+' · 版本记录'" wide readonly @close="close">
  <div class="stack">
+  <label v-if="version.data.versions.length>1">对比基准<select v-model.number="reference"><option v-for="item in version.data.versions" :key="item.version" :value="item.version">V{{item.version}}</option></select></label>
   <section class="card pad stack" v-for="v in version.data.versions" :key="v.version">
    <div class="block-head"><b>V{{v.version}} · {{v.program.risk}} · {{v.program.engine}}</b><span class="tag">{{states[v.review]}}{{v.review==='accepted'&&!v.enabled?' · 已停用':''}}</span></div>
    <p>{{v.program.checks.map((k:string)=>checks[k]).join(' → ')}}</p>
+   <p v-if="reference&&reference!==v.version" class="notice">对比 V{{reference}}　{{compareProgram(v.program)}}</p>
    <small>作者 {{short(v.author)}} · {{stamp(v.created_at)}}　审核人 {{short(v.reviewer)}} · {{stamp(v.reviewed_at)}}</small>
    <small>SHA-256 {{v.digest}}</small>
    <div class="toolbar">
@@ -166,6 +201,7 @@ onUnmounted(close)
      <button class="primary" type="button" :disabled="busy" @click="review(v,'accepted')"><ShieldCheck/>审核通过</button>
     </template>
     <button v-if="can('automation.template.edit',version.id)" type="button" @click="edit(version,v)">基于此版修改</button>
+    <button v-if="groups.some(g=>g.id===version?.group_id)" type="button" @click="edit(undefined,v);form.name=version.name+' 副本';form.group_id=version.group_id">复制为新模板</button>
     <button v-if="v.enabled&&can('automation.template.disable',version.id)" type="button" @click="review(v,'disable')">停用此版</button>
    </div>
   </section>
@@ -176,6 +212,7 @@ onUnmounted(close)
   <div class="block-head"><b>{{states[job.state]}} · {{short(job.id)}}</b><button type="button" class="link" @click="detail(job.id)"><RefreshCw/>更新进度</button></div>
   <router-link class="inline" v-if="job.ended_at&&['succeeded','failed','timeout','partial','denied','unknown'].includes(job.state)&&can('aiops.group.analyze',job.group_id)" :to="{path:'/aiops/analysis',query:{job:job.id}}">{{job.state==='succeeded'?'解读作业报告':'排查作业异常'}}<ArrowRight/></router-link>
   <p v-if="job.reason" class="warning">{{errors[job.reason]||job.reason}}</p>
+  <Inspection v-if="job.ended_at" :key="job.id" :job="job" :can-repeat="['succeeded','partial','failed'].includes(job.state)&&can('automation.template.execute',job.template_id)&&can('automation.group.run',job.group_id)" @compare="detail" @repeat="retry(job,$event)"/>
   <Scope :plan="job.snapshot"/>
   <small>发起人 {{short(job.actor)}}　审批人 {{short(job.reviewer)}}　执行节点 {{short(job.node_id)}}</small>
   <small>请求 {{job.request_id}}　批准范围 SHA-256 {{job.digest}}</small>

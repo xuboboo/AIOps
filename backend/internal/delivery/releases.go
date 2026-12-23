@@ -151,6 +151,7 @@ func publicRelease(r *Request, row M, details bool) M {
 	row["build_id"] = v.Build
 	if details {
 		row["justification"] = v.Justification
+		row["configuration"] = r.Exists("SELECT 1 FROM artifacts WHERE id=$1 AND name LIKE '%.config.json'", v.Artifact)
 		row["events"] = r.Rows("SELECT stage,state,actor,at,request_id FROM run_events WHERE run_id=$1 ORDER BY at", row["id"])
 		row["account_id"] = v.Target.Host.Account
 		row["region"] = v.Target.Host.Region

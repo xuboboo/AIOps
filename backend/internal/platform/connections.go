@@ -31,6 +31,10 @@ func lookup(c *C, id string) target {
 	return t
 }
 func (s *Server) probe(c *C, t target, size bool) (bool, int64) {
+	return s.probeWithStatus(c, t, size, nil)
+}
+
+func (s *Server) probeWithStatus(c *C, t target, size bool, status M) (bool, int64) {
 	ctx, cancel := context.WithTimeout(c, 5*time.Second)
 	defer cancel()
 	roots := x509.NewCertPool()
@@ -57,6 +61,21 @@ func (s *Server) probe(c *C, t target, size bool) (bool, int64) {
 			return false, 0
 		}
 		defer conn.Close(ctx)
+		if status != nil {
+			var version string
+			var replica bool
+			var bytes, active, total, deadlocks, uptime int64
+			err = conn.QueryRow(ctx, `SELECT current_setting('server_version'),pg_is_in_recovery(),pg_database_size(current_database()),
+     (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND state='active' AND pid<>pg_backend_pid()),
+     numbackends,deadlocks,extract(epoch FROM now()-pg_postmaster_start_time())::bigint
+     FROM pg_stat_database WHERE datname=current_database()`).Scan(&version, &replica, &bytes, &active, &total, &deadlocks, &uptime)
+			if err != nil {
+				return false, 0
+			}
+			status["version"], status["replica"], status["bytes"] = version, replica, bytes
+			status["active"], status["connections"], status["deadlocks"], status["uptime_seconds"] = active, total, deadlocks, uptime
+			return true, bytes
+		}
 		if size {
 			var n int64
 			err = conn.QueryRow(ctx, "SELECT pg_database_size(current_database())").Scan(&n)
@@ -129,6 +148,18 @@ func (s *Server) connectionRoutes() {
 		c.Exec("DELETE FROM bindings WHERE resource_type='connection' AND resource_id=$1", c.Resource)
 		c.Exec("DELETE FROM connections WHERE id=$1", c.Resource)
 		return nil
+	})
+	s.api("POST", "connections/{id}/database-status", adminRequired, "connection.database_status", func(c *C) any {
+		t := lookup(c, c.Resource)
+		credentialAccess(c, t.Credential, t.Group)
+		Require(t.Provider == "postgres", "仅支持 PostgreSQL 连接")
+		result := M{}
+		ok, _ := s.probeWithStatus(c, t, false, result)
+		if !ok {
+			Fail(503, "unavailable", "无法读取数据库状态，请核对 TLS、凭据及统计视图权限")
+		}
+		result["checked_at"] = Now()
+		return result
 	})
 	s.api("POST", "connections/{id}/test", adminRequired, "connection.test", func(c *C) any {
 		t := lookup(c, c.Resource)

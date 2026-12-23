@@ -6,13 +6,20 @@ import {root,Modal,Empty,Pager,PageHeader,api,all,auth,post,sync,can,copy,safe,l
 const {page,load,error,filter}=useList('releases')
 const route=useRoute()
 const apps=ref<Row[]>([]),envs=ref<Row[]>([]),files=ref<Row[]>([])
+const comparison=ref<Row>()
+async function compare(id:string){
+ await safe(async()=>{
+  const result=await api(root+'releases/'+id+'/settings')
+  if(rec.value?.id===id&&rec.value.after===result.digest)comparison.value=result
+ })
+}
 const rec=ref<Row>(),form=ref<Row>({}),dialog=ref(''),reason=ref(''),busy=ref(false)
 const app=computed(()=>apps.value.find(v=>v.id===form.value.application_id))
 const file=computed(()=>files.value.find(v=>v.id===form.value.artifact_id))
 const canAct=(v:Row,op:string)=>can('delivery.release.'+op,v.id)
 let timer=0,rev=0
 function close(){
- rev++;clearTimeout(timer);rec.value=undefined;dialog.value='';reason.value=''
+ rev++;comparison.value=undefined;clearTimeout(timer);rec.value=undefined;dialog.value='';reason.value=''
 }
 async function detail(id:string,poll=false){
  clearTimeout(timer)
@@ -81,6 +88,15 @@ onUnmounted(close)
 <div class="stack">
  <div class="row"><b>{{label(apps,rec.application_id)}} · {{label(envs,rec.environment_id)}}</b><span class="spacer"/><button type="button" class="link" @click="copy(rec.id)"><Copy/>申请 ID {{short(rec.id)}}</button></div>
  <p>{{rec.justification}}</p>
+ <section class="stack" v-if="rec.configuration&&can('delivery.project.download',rec.project_id)">
+  <button type="button" @click="compare(rec.id)">核对配置变更</button>
+  <template v-if="comparison">
+   <p v-if="!comparison.changes.length">配置字段未变化。</p>
+   <div v-else class="table-wrap"><table><thead><tr><th>字段</th><th>变化</th><th>发布前</th><th>发布后</th></tr></thead>
+    <tbody><tr v-for="v in comparison.changes" :key="v.field"><td>{{v.field}}</td><td>{{v.operation==='added'?'新增':v.operation==='removed'?'移除':'修改'}}</td><td>{{v.before==null?'—':JSON.stringify(v.before)}}</td><td>{{v.after==null?'—':JSON.stringify(v.after)}}</td></tr></tbody>
+   </table></div>
+  </template>
+ </section>
  <div class="card pad stack">
  <span class="muted">变更前</span><code>{{rec.before||'首次发布'}}</code>
  <span class="muted">目标 SHA-256</span><code>{{rec.after}}</code>

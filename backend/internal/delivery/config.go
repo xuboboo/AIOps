@@ -32,6 +32,8 @@ func Configure(s *Server) {
 	s.API("POST", "builds/{id}/retry", "pipeline.retry", retry)
 	s.API("GET", "artifacts", "artifact.list", listArtifacts)
 	s.API("POST", "artifacts", "artifact.upload", upload)
+	s.API("POST", "artifacts/settings", "artifact.upload", saveSettings)
+	s.API("GET", "releases/{id}/settings", "release.read", settingDiff)
 	s.API("GET", "artifacts/{id}/download", "artifact.download", download)
 	s.API("POST", "artifacts/{id}/retire", "artifact.retire", retireArtifact)
 	s.API("GET", "releases", "release.list", releases)

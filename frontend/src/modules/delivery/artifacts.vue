@@ -7,6 +7,15 @@ const {page,load,error,filter}=useList('artifacts')
 const projects=ref<Row[]>([]),project=ref(''),file=ref<File>(),upload=ref(false),busy=ref(false),retire=ref<Row>()
 const size=(b:number)=>b>=1048576?(b/1048576).toFixed(2)+' MiB':b>=1024?(b/1024).toFixed(1)+' KiB':b+' B'
 const kind:Row={file:'文件',binary:'二进制',oci:'OCI 归档'}
+const config=ref<Row>()
+function saveConfig(){
+ busy.value=true
+ safe(async()=>{
+  await post(root+'artifacts/settings',config.value)
+  config.value=undefined
+  await load()
+ },'配置已校验并归档').finally(()=>busy.value=false)
+}
 function submit(){
  if(!file.value)return
  busy.value=true
@@ -28,6 +37,7 @@ onMounted(()=>safe(async()=>{projects.value=await all(root+'projects')}))
 </script>
 <template>
 <PageHeader title="制品仓库" description="按授权项目浏览文件和构建归档。每次交付会重新核对 SHA-256 摘要。">
+ <button v-if="can('delivery.project.upload')" @click="config={project_id:filter.project,name:'',content:'{\n  &quot;timeout_seconds&quot;: 30,\n  &quot;enabled&quot;: true\n}'}">新建配置</button>
  <button v-if="can('delivery.project.upload')" class="primary" @click="upload=true"><Upload/>上传文件</button></PageHeader>
 <section class="card"><div class="toolbar">
  <input v-model="filter.q" placeholder="按名称搜索" @keyup.enter="load()">
@@ -47,6 +57,14 @@ onMounted(()=>safe(async()=>{projects.value=await all(root+'projects')}))
 </tr></tbody></table></div>
 <Pager :page="page.page" :total="page.total" :size="12" @change="load"/>
 </section>
+<Modal v-if="config" title="新建配置制品" :busy="busy" confirm="校验并归档" @close="config=undefined" @submit="saveConfig">
+ <div class="stack">
+ <label>所属项目<select required v-model="config.project_id"><option v-for="p in projects.filter(p=>can('delivery.project.upload',p.id)&&can('delivery.project.artifacts',p.id))" :key="p.id" :value="p.id">{{p.name}}</option></select></label>
+ <label>配置名称（自动添加 .config.json）<input required maxlength="64" v-model.trim="config.name" placeholder="例如 gateway_settings"></label>
+ <label>JSON 配置<textarea required rows="10" spellcheck="false" v-model="config.content"/></label>
+ <p class="notice">仅支持单层对象、整数、布尔值与短字符串。不要填写口令、地址或密钥。归档后通过发布中心独立审批，更新测试目录中的版本指针。不会自动重启服务。</p>
+ </div>
+</Modal>
 <Modal v-if="upload" title="手动归档" :busy="busy" @close="upload=false;file=undefined" @submit="submit">
  <div class="stack"><label>所属项目<select v-model="project" required><option v-for="p in projects.filter(p=>can('delivery.project.upload',p.id))" :value="p.id">{{p.name}}</option></select></label>
  <label>文件 · 最大 5 MiB<input type="file" required accept=".txt,.md,.zip,.tar,.json,.bin" @change="file=($event.target as HTMLInputElement).files?.[0]"></label>
