@@ -1,0 +1,163 @@
+"""T10 restricted Web SSH and SFTP. All destinations live on private disposable networks."""
+import base64
+import hashlib
+import unittest
+from datetime import datetime,timedelta,timezone
+from websockets.sync.client import connect
+from websockets.exceptions import ConnectionClosed,InvalidStatus
+from client import *
+from ssh_fixture import LabHost,image
+from test_asset import allow_types,grant,AS
+
+B='/api/bastion/v1/'
+
+
+def date(plus=0):
+    return (datetime.now(timezone.utc)+timedelta(seconds=plus)).isoformat(timespec='seconds')
+
+
+def encode(obj):
+    return json.dumps(obj,separators=(',',':'))
+
+
+def ws_open(test,origin=BASE):
+    ws=connect(BASE.replace('https:','wss:')+B+'terminal',origin=origin,
+               ssl=ssl.create_default_context(cafile=str(STORE/'ca/tls.crt')),proxy=None,
+               compression=None,open_timeout=7,close_timeout=1)
+    test.addCleanup(ws.close)
+    return ws
+
+
+def call(ws,body,seconds=7):
+    ws.send(encode(body))
+    return json.loads(ws.recv(timeout=seconds))
+
+
+def ticket(entry):
+    return {k:entry[k] for k in ('session_id','ticket')}
+
+
+def ops(a,g,typ,id,actions):
+    return grant(a,g,id,typ,*['bastion.'+typ+'.'+op for op in actions.split()])
+
+
+class Bastion(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        image()
+
+    def setUp(self):
+        a=self.a=admin()
+        g=self.g=group(a,'会话审计')
+        a.put(f'groups/{g}/members/{a.user}',dict(attached=True))
+        allow_types(a,g,'asset','server','account')
+        allow_types(a,g,'bastion','policy')
+        self.u,self.userid=create_user(a,[g])
+        self.reviewer,_=create_user(a,[g])
+        other=group(a,'独立组')
+        scope(a,other,['bastion','asset'])
+        self.other,_=create_user(a,[other])
+
+    def policy(self,files=False,wrong=False,idle=30,delay=0,max_seconds=240):
+        a,g,u=self.a,self.g,self.u
+        self.host=h=LabHost(self,a,u,g,module='bastion',bad_key=wrong,files=files,delay=delay)
+        ops(a,g,'server',h.server,'read configure apply approve history audit terminate')
+        ops(a,g,'account',h.account,'read use approve')
+        self.actions=['connect']+(['list','upload','download'] if files else ['command'])
+        self.policybody=dict(**h.entry,state='active',mode='files' if files else 'readonly',
+            operations=self.actions,max_seconds=max_seconds,idle_seconds=idle,recording=True,retention_days=1,
+            starts_at=date(-180),ends_at=date(1200),name='测试文件交换' if files else '只读 SSH')
+        p=u.post(B+'policies',self.policybody)
+        self.pid=p['id']
+        ops(a,g,'policy',self.pid,'manage')
+        return p
+
+    def connect_right(self,rights='connect'):
+        return ops(self.a,self.g,'server',self.host.server,rights)
+
+    def request(self,rights=None,ttl=300):
+        return dict(policy_id=self.pid,reason='联调人工访问',operations=rights or self.actions,start=date(-10),end=date(ttl))
+
+    def approve(self,rights=None,ttl=300):
+        body=self.request(rights,ttl)
+        rec=self.u.post(B+'requests',body)
+        path=B+'requests/'+rec['id']
+        decision={k:body[k] for k in ('operations','start','end')}
+        decision.update(revision=1,state='approved',remarks='同意受限访问')
+        self.u.post(path+'/review',decision,status=403)
+        self.reviewer.post(path+'/review',{**decision,'end':date(3600)},status=400)
+        self.reviewer.post(path+'/review',decision)
+        return path
+
+    def issue(self,rights=None,ttl=300):
+        self.last_request=path=self.approve(rights,ttl)
+        self.other.post(path+'/start',dict(revision=2),status=403)
+        entry=self.u.post(path+'/start',dict(revision=2))
+        self.u.post(path+'/start',dict(revision=2),status=409)
+        self.assertNotIn('vault:',encode(entry))
+        self.assertNotIn('credential',encode(entry))
+        self.path=B+'sessions/'+entry['session_id']
+        return entry
+
+    def open(self,entry):
+        ws=ws_open(self)
+        state=call(ws,ticket(entry))
+        self.assertEqual('ready',state['type'],state.get('reason'))
+        return ws
+
+    def closed(self,ws,seconds=7):
+        try:
+            data=json.loads(ws.recv(timeout=seconds))
+            self.assertEqual('closed',data['type'])
+        except ConnectionClosed:
+            pass
+        wait_for(lambda:self.reviewer.get(self.path)['ended_at'] is not None,13)
+
+    def test_readonly(self):
+        self.policy()
+        u=self.u
+        self.assertEqual([],self.other.get(B+'access')['items'])
+        u.post(B+'requests',self.request(),status=403)
+        self.connect_right()
+        self.other.post(B+'requests',self.request(['connect']),status=403)
+        u.post(B+'requests',self.request(),status=403)
+        only=self.issue(['connect'])
+        with self.assertRaises(InvalidStatus):
+            ws_open(self,'https://untrusted.example.test')
+        ws=self.open(only)
+        replay=ws_open(self)
+        self.assertEqual('closed',call(replay,ticket(only))['type'])
+        for body in [dict(op='command',name='health'),dict(op='list'),dict(op='upload',name='report-01.json'),dict(op='download',name='report-01.json')]:
+            self.assertEqual('denied',call(ws,body)['status'])
+        self.assertEqual([],self.host.received())
+        u.post(self.path+'/playback',{},status=403)
+        self.reviewer.post(self.path+'/terminate',dict(reason='管理员中断'))
+        self.closed(ws)
+        self.assertEqual('interrupt',u.get(self.path)['reason'])
+        self.connect_right('command')
+        entry=self.issue()
+        ws=self.open(entry)
+        for raw in ['invalid-call','health\nspace','health;space','sp ace','Bearer MARKER_DO_NOT_LOG']:
+            self.assertEqual('denied',call(ws,dict(op='command',name=raw))['status'])
+        self.assertEqual([],self.host.received())
+        self.assertEqual('1 ok',call(ws,dict(op='command',name='health'))['output'])
+        self.assertEqual('succeeded',call(ws,dict(op='command',name='space'))['status'])
+        self.assertEqual(['inspect-health','inspect-space'],self.host.received())
+        ws.send(encode(dict(op='exit')))
+        self.closed(ws)
+        wait_for(lambda:u.get(self.path)['recorded'])
+        self.other.get(self.path,status=404)
+        self.other.get(self.path+'/operations',status=403)
+        self.other.post(self.path+'/playback',{},status=403)
+        u.post(self.path+'/playback',{},status=403)
+        self.connect_right('playback')
+        cast=u.post(self.path+'/playback',{})
+        self.assertEqual(hashlib.sha256(cast['data'].encode()).hexdigest(),cast['digest'])
+        self.assertEqual(2,json.loads(cast['data'].splitlines()[0])['version'])
+        self.assertNotIn('MARKER_DO_NOT_LOG',cast['data'])
+        self.assertIn('1 ok',cast['data'])
+        logs=u.get(self.path+'/operations')
+        self.assertEqual(5,sum(v['status']=='denied' for v in logs['items']))
+        self.assertNotIn('MARKER_DO_NOT_LOG',encode(logs))
+        self.assertEqual(self.userid,u.get(self.path)['views'][0]['actor'])
+        print('WEBSSH',entry['session_id'],u.trace,cast['digest'])
