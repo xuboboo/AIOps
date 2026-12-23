@@ -1,4 +1,4 @@
-"""Upgrade just the D0 admin console and its matching platform service in place."""
+"""Update the in-place D0 console and the services needed by its new entry points."""
 
 import argparse
 import json
@@ -51,7 +51,11 @@ def upgrade(port):
     d = target(port)
     old_config, old_lock = d.file.read_bytes(), d.lock.read_bytes()
     config, records = json.loads(old_config), json.loads(old_lock)
-    components = ("platform", "gateway")
+    components = ("platform", "gateway") + tuple(
+        component
+        for component in ("aiops", "automation", "delivery")
+        if component in config["services"]
+    )
     for key in components:
         if config["services"][key]["image"] != records[key]["image"]:
             raise RuntimeError("Compose and image lock disagree. No changes made.")

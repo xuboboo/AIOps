@@ -108,6 +108,8 @@ class Automation(unittest.TestCase):
             self.assertEqual(['inspect-health','inspect-space'],h.received())
         a.delete('bindings/'+access)
         u.post(AUTO+'preview',self.plan(h1,h2),status=403)
+        from task_analysis import investigate
+        investigate(self,a,u,g,job['id'],'job',True)
         print('T03 standard job',job['request_id'],'blocked',trace)
 
     def test_host_key_preflight(self):
@@ -117,6 +119,8 @@ class Automation(unittest.TestCase):
         row=self.wait(path,['failed'])
         self.assertEqual('host_identity',row['reason'])
         self.assertFalse(h1.received());self.assertFalse(h2.received())
+        from task_analysis import investigate
+        investigate(self,self.a,self.u,self.g,job['id'],'job')
         print('T03 wrong key no remote command',job['request_id'])
 
     def test_queue_revocation_and_cancel(self):

@@ -80,6 +80,7 @@ class Delivery(unittest.TestCase):
         self.assertEqual(('succeeded',''),(built['state'],built['reason']))
         self.assertEqual(n,built['node_id'])
         self.assertTrue(all(s['state']=='succeeded' and s['mode']=='native' and s['output'] for s in built['steps']))
+        u.get(D+target+'/analysis',status=409)
         print('NATIVE',built['request_id'],built['commit_id'],built['artifacts'][0]['digest'])
         redeliver('delivery',out['id'])
         v=u.put(path,dict(rollback=1,revision=2,summary='回到默认配置'))
@@ -113,6 +114,9 @@ class Delivery(unittest.TestCase):
         self.assertEqual(3,len(u.get(D+'builds')['items']))
         wait_for(lambda:u.get(D+target)['notices'] and u.get(D+target)['notices'][0]['status']=='sent')
         self.assertEqual('go version go1.26.12 linux/amd64',run('docker','exec','aiops-check-build-runner-1','/usr/local/go/bin/go','version',quiet=True))
+
+        from task_analysis import investigate
+        investigate(self,a,u,g,failed['id'],'build')
 
     def test_container_webhook(self):
         a,g,u=self.a,self.g,self.u
