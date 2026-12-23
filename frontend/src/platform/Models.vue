@@ -10,12 +10,12 @@ function edit(r?:Row){
 }
 async function save(){
  busy.value=true
- await safe(async()=>{await post('inference',form.value);form.value=undefined;await load()},'已保存模型')
+ await safe(async()=>{await post('inference',form.value);form.value=undefined;result.value='';await load()},'已保存模型')
  busy.value=false
 }
 async function test(name:string){
  busy.value=true;result.value='正在请求实际推理…'
- if(!await safe(async()=>{const v=await post('inference/run',{mode:'test',name});result.value=v.answer?'推理成功 · '+v.answer:'未通过 · '+({network:'网络或超时，请检查出站配置',auth:'认证失败',provider:'服务拒绝请求，请检查模型名称',format:'响应格式错误',filtered:'响应为空或已过滤'} as Row)[v.reason]}))result.value='测试请求失败'
+ if(!await safe(async()=>{const v=await post('inference/run',{mode:'test',name});result.value=name+' · '+(v.answer?'推理成功 · '+v.answer:'未通过 · '+({network:'网络或超时，请检查出站配置',auth:'认证失败',provider:'服务拒绝请求，请检查模型名称',format:'响应格式错误',filtered:'响应为空或已过滤'} as Row)[v.reason])}))result.value='测试请求失败'
  busy.value=false
 }
 function drop(name:string){if(confirm('删除该模型与密钥？'))safe(async()=>{await post('inference/remove',{name});await load()})}

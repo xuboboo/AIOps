@@ -48,7 +48,21 @@ def verify():
         page.get_by_placeholder("搜索授权范围内的标题、正文或错误码").fill("CPU")
         page.get_by_role("button", name="搜索", exact=True).click()
         page.get_by_text("商城 CPU 告警排查.md", exact=False).first.wait_for()
+        page.get_by_text("依据搜索结果提问", exact=True).click()
+        page.wait_for_load_state("networkidle")
+        if page.locator('[aria-label="推理模型"]').count():
+            page.get_by_placeholder("输入问题，不要包含敏感信息").wait_for()
+        else:
+            page.get_by_text("本地检索片段", exact=True).wait_for()
         snap(page, "search", OUTPUT)
+        page.goto(BASE + "/connections", wait_until="networkidle")
+        page.locator("section", has_text="我的推理模型").get_by_role("button", name="添加模型", exact=True).first.click()
+        for provider in ("DeepSeek", "Ollama", "vLLM", "OpenAI", "兼容接口"):
+            page.locator("label", has_text="服务类型").locator("select").select_option(label=provider)
+            url = page.locator("label", has_text="Base URL").locator("input").input_value()
+            if bool(url) != (provider != "兼容接口"):
+                errors.append((provider, "invalid model preset"))
+        snap(page, "model-settings", OUTPUT)
         for path in [
             "/",
             "/system",
