@@ -161,3 +161,102 @@ class Bastion(unittest.TestCase):
         self.assertNotIn('MARKER_DO_NOT_LOG',encode(logs))
         self.assertEqual(self.userid,u.get(self.path)['views'][0]['actor'])
         print('WEBSSH',entry['session_id'],u.trace,cast['digest'])
+
+    def test_active_revoke(self):
+        self.policy()
+        access=self.connect_right('connect command')
+        ws=self.open(self.issue())
+        self.assertEqual('succeeded',call(ws,dict(op='command',name='health'))['status'])
+        self.a.delete('bindings/'+access)
+        try:
+            ws.send(encode(dict(op='command',name='uptime')))
+        except ConnectionClosed:
+            pass
+        self.closed(ws)
+        self.assertEqual(['inspect-health'],self.host.received())
+        self.connect_right('connect command')
+        ws=self.open(self.issue())
+        self.a.put(f'groups/{self.g}/members/{self.userid}',dict(attached=False))
+        self.closed(ws)
+        self.assertEqual(['inspect-health'],self.host.received())
+        self.a.put(f'groups/{self.g}/members/{self.userid}',dict(attached=True))
+        ws=self.open(self.issue())
+        self.a.put('users/'+self.userid,dict(display_name='停用用户',enabled=False))
+        self.closed(ws)
+        self.assertEqual('revoked',self.reviewer.get(self.path)['reason'])
+        self.assertEqual(['inspect-health'],self.host.received())
+        print('REVOKE',self.path.rsplit('/',1)[-1],self.reviewer.trace)
+
+    def test_expiry(self):
+        self.policy(idle=4)
+        self.connect_right('connect command')
+        self.closed(self.open(self.issue()))
+        self.assertEqual('idle',self.u.get(self.path)['reason'])
+        entry=self.issue(ttl=5)
+        self.closed(self.open(entry))
+        self.assertIn(self.u.get(self.path)['reason'],['expired','idle','revoked'])
+        self.assertEqual([],self.host.received())
+
+    def test_fingerprint_and_lifetime(self):
+        self.policy(wrong=True)
+        self.connect_right('connect command')
+        ws=ws_open(self)
+        result=call(ws,ticket(self.issue()))
+        self.assertEqual(('closed','host_identity'),(result['type'],result['reason']))
+        self.assertEqual([],self.host.received())
+
+    def test_edit_and_revoke(self):
+        self.policy()
+        self.connect_right('connect command')
+        h=self.host
+        grant(self.a,self.g,h.server,'server','asset.server.update')
+        self.u.put(AS+'servers/'+h.server,{**h.record,'name':'更新过的测试机','revision':1})
+        self.assertEqual('更新过的测试机',self.u.get(B+'access')['items'][0]['data']['resource']['name'])
+        rec=self.u.post(B+'requests',self.request())
+        path=B+'requests/'+rec['id']
+        self.reviewer.post(path+'/review',dict(state='more',remarks='补充时段理由',revision=1))
+        self.u.post(path+'/supplement',dict(reason='维护窗口内检查',revision=2))
+        self.reviewer.post(path+'/review',dict(state='rejected',remarks='窗口不足',revision=3))
+        self.u.post(path+'/start',dict(revision=4),status=409)
+        ws=self.open(self.issue())
+        self.reviewer.post(self.last_request+'/revoke',dict(reason='提前撤销'))
+        self.closed(ws)
+        ws=self.open(self.issue())
+        self.reviewer.put(B+'policies/'+self.pid,{**self.policybody,'state':'disabled','revision':1})
+        self.closed(ws)
+        self.u.post(B+'requests',self.request(),status=409)
+        self.assertEqual('active',self.u.get(AS+'servers/'+h.server)['state'])
+        self.assertEqual([],h.received())
+        self.assertEqual(2,self.u.get(B+'policies/'+self.pid+'/history')['total'])
+
+    def test_files(self):
+        self.policy(files=True)
+        self.connect_right('connect upload download list')
+        one=self.open(self.issue(['connect','list']))
+        self.assertEqual('denied',call(one,dict(op='download',name='report-1.json'))['status'])
+        self.assertEqual([],call(one,dict(op='list'))['files'])
+        one.send(encode(dict(op='exit')))
+        self.closed(one)
+        entry=self.issue()
+        ws=self.open(entry)
+        body=b'{"health":1,"space":40,"uptime":220}'
+        name='report-1.json'
+        good=dict(op='upload',name=name,data=base64.b64encode(body).decode())
+        for val in [dict(good,name='../'+name),dict(good,name='report-1.txt'),
+                    dict(good,data=base64.b64encode(b'{"extra":true}').decode()),dict(op='command',name='health')]:
+            self.assertEqual('denied',call(ws,val)['status'])
+        self.assertEqual([],call(ws,dict(op='list'))['files'])
+        self.assertEqual('succeeded',call(ws,good)['status'])
+        self.assertEqual('denied',call(ws,good)['status'])
+        self.assertEqual([name],call(ws,dict(op='list'))['files'])
+        self.assertEqual(body,base64.b64decode(call(ws,dict(op='download',name=name))['data']))
+        ws.send(encode(dict(op='exit')))
+        self.closed(ws)
+        logs=self.u.get(self.path+'/operations')['items']
+        self.assertEqual(2,sum(v['sha256']==hashlib.sha256(body).hexdigest() for v in logs))
+        self.assertNotIn(good['data'],encode(logs))
+        print('SFTP',entry['session_id'],self.u.trace)
+
+
+if __name__=='__main__':
+    unittest.main(verbosity=2)
