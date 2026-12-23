@@ -3,7 +3,8 @@ import base64
 import hashlib
 import unittest
 from datetime import datetime,timedelta,timezone
-from websockets.sync.client import connect
+import asyncio
+from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed,InvalidStatus
 from client import *
 from ssh_fixture import LabHost,image
@@ -20,12 +21,26 @@ def encode(obj):
     return json.dumps(obj,separators=(',',':'))
 
 
-def ws_open(test,origin=BASE):
-    ws=connect(BASE.replace('https:','wss:')+B+'terminal',origin=origin,
+class Socket:
+    # Keep all TLS reads and writes on the same asyncio event loop.
+    def __init__(self,test,origin):
+        self.runner=asyncio.Runner()
+        test.addCleanup(self.runner.close)
+        self.ws=self.runner.run(self.open(origin))
+        test.addCleanup(self.close)
+
+    async def open(self,origin):
+        return await connect(BASE.replace('https:','wss:')+B+'terminal',origin=origin,
                ssl=ssl.create_default_context(cafile=str(STORE/'ca/tls.crt')),proxy=None,
                compression=None,open_timeout=7,close_timeout=1)
-    test.addCleanup(ws.close)
-    return ws
+
+    def send(self,data): self.runner.run(self.ws.send(data))
+    def recv(self,timeout=7): return self.runner.run(asyncio.wait_for(self.ws.recv(),timeout))
+    def close(self): self.runner.run(self.ws.close())
+
+
+def ws_open(test,origin=BASE):
+    return Socket(test,origin)
 
 
 def call(ws,body,seconds=7):
