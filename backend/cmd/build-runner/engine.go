@@ -28,6 +28,19 @@ var engine struct {
 }
 
 func listen() {
+	go func() {
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if engine.active.Load() && engine.TryLock() {
+				probe := exchange("ping", nil, 3*time.Second)
+				if probe.Code != "" {
+					engine.active.Store(false)
+				}
+				engine.Unlock()
+			}
+		}
+	}()
 	_ = os.Remove(socket)
 	ln, err := net.Listen("unix", socket)
 	Must(err)
@@ -68,11 +81,14 @@ func bridge(ctx context.Context, op string, input []byte) EngineResult {
 	if ctx.Err() != nil {
 		return EngineResult{Code: "stopped"}
 	}
+	return exchange(op, input, 170*time.Second)
+}
+func exchange(op string, input []byte, timeout time.Duration) EngineResult {
 	conn := engine.session
 	if conn == nil || !engine.active.Load() {
 		return EngineResult{Code: "engine"}
 	}
-	_ = conn.SetDeadline(Now().Add(170 * time.Second))
+	_ = conn.SetDeadline(Now().Add(timeout))
 	var res EngineResult
 	if json.NewEncoder(conn).Encode(EngineRequest{Action: op, Input: input, Digest: Digest(input)}) == nil {
 		line, e := engine.reader.ReadSlice('\n')

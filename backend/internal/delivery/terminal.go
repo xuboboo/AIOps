@@ -125,6 +125,7 @@ func task(r *Request, id string, v terminalRequest) M {
 }
 func packageAccess(r *Request, id string, d M, v terminalRequest) M {
 	row := task(r, id, v)
+	Permit(r.Exists("SELECT 1 FROM packages WHERE id=$1 AND project_id=$2 AND state='published' FOR SHARE", row["id"], id))
 	f := frozenPlan(row)
 	Check(row["state"] == "published" && row["result_digest"] == nil && d["latest"].(int64) < row["seq"].(int64) && eligible(f, d, Str(row, "current_version")), "分发已停止、更新已结束或不在授权范围")
 	if v.Operation == "manifest" {

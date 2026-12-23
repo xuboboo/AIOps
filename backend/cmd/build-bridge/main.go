@@ -123,6 +123,10 @@ func handle(req EngineRequest) EngineResult {
 	defer stop()
 	var res EngineResult
 	switch req.Action {
+	case "ping":
+		if len(req.Input) != 0 {
+			return EngineResult{Code: "policy"}
+		}
 	case "compile":
 		res.Data, res.Code = build(ctx, req.Input)
 	case "image":

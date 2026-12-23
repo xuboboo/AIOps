@@ -26,25 +26,25 @@ func timeoutPolicy(r *Request) any {
 	return M{"enabled": true}
 }
 func contact(r *Request, v Record, d M) {
-	r.Exec("UPDATE devices SET last_contact=clock_timestamp(),round_start=NULL,round_key=NULL WHERE id=$1", d["id"])
+	r.Exec("UPDATE devices SET last_contact=clock_timestamp(),round_start=NULL,round_key=NULL,round_rule=NULL WHERE id=$1", d["id"])
 	if start, ok := d["round_start"].(time.Time); ok {
 		now := Now()
-		r.Emit("event", "ota.recovered", Str(d, "id"), M{"target_id": v.ID, "external_id": d["round_key"], "environment": v.Data["environment"],
+		r.Emit("event", "ota.recovered", Str(d, "id"), M{"target_id": v.ID, "external_id": d["round_key"], "rule_id": d["round_rule"], "environment": v.Data["environment"],
 			"dimension": d["id"], "status": "resolved", "startsAt": start, "endsAt": now, "observed_at": now})
 	}
 }
 func sweepOTA(s *Server) {
 	r := s.Background()
 	r.TX(func() any {
-		for _, row := range r.Rows(`SELECT d.id,t.environment,d.project_id,p.rule_key FROM devices d JOIN distribution p ON p.id=d.project_id
+		for _, row := range r.Rows(`SELECT d.id,t.environment,d.project_id,p.rule_key,p.rule_id FROM devices d JOIN distribution p ON p.id=d.project_id
     JOIN records term ON term.id=d.id
     JOIN (SELECT id,data->>'environment' environment FROM records WHERE kind='ota' AND state='active') t ON t.id=d.project_id
     WHERE term.state='active' AND p.threshold_seconds>0 AND d.round_start IS NULL AND
     greatest(p.policy_at,p.enabled_since,d.enabled_since,d.last_contact)+make_interval(secs=>p.threshold_seconds)<=now()
     ORDER BY d.id LIMIT 50 FOR UPDATE OF d,p SKIP LOCKED`) {
 			at := Now().Truncate(time.Microsecond)
-			r.Exec("UPDATE devices SET round_start=$1,round_key=$2 WHERE id=$3", at, row["rule_key"], row["id"])
-			r.Emit("event", "ota.timeout", Str(row, "id"), M{"target_id": row["project_id"], "external_id": row["rule_key"],
+			r.Exec("UPDATE devices SET round_start=$1,round_key=$2,round_rule=$4 WHERE id=$3", at, row["rule_key"], row["id"], row["rule_id"])
+			r.Emit("event", "ota.timeout", Str(row, "id"), M{"target_id": row["project_id"], "external_id": row["rule_key"], "rule_id": row["rule_id"],
 				"environment": row["environment"], "dimension": row["id"], "status": "firing", "startsAt": at, "observed_at": at})
 		}
 		return nil
