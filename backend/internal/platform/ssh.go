@@ -48,6 +48,21 @@ func (s *Server) sshRoutes() {
 		joint(c, b.items(), b.Group)
 		return b.SSHEndpoint
 	})
+	// Session heartbeat: check the original issuer, scoped grant, attestation,
+	// account linkage and CA version even after an SSH connection has opened.
+	s.internal("ssh/revalidate", serviceRequired, "ssh.revalidate", func(c *C) any {
+		var req p.SSHCertRequest
+		c.Bind(&req)
+		Require(IsID(req.Job) && IsID(req.Delegation) && len(req.Public) == 0 && req.Claim == nil, "需要已授权的访问会话")
+		j := liveJob(c, req.Delegation, false)
+		b := sshBindingFor(c, c.Service, j.Group, req.Endpoint.Server, req.Endpoint.Account)
+		Permit(j.Job == req.Job && b.Pool == "" && b.SSHEndpoint == req.Endpoint &&
+			c.Exists("SELECT 1 FROM services WHERE id=$1 AND purpose='session' AND enabled", b.Executor))
+		for _, it := range b.items() {
+			Permit(slices.Contains(j.Items, it))
+		}
+		return M{"valid": true}
+	})
 	s.internal("ssh/certificate", serviceRequired, "ssh.issue", func(c *C) any {
 		var v p.SSHCertRequest
 		c.Bind(&v)
