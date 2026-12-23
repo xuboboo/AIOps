@@ -20,6 +20,8 @@ LOCAL = ROOT / '.local'
 
 
 def run(*args, stdin=None, quiet=False, env=None, cwd=ROOT, timeout=900):
+    if args[0] == 'go' and env is not None:
+        args = (shutil.which('go',path=env['PATH']) or 'go', *args[1:])
     process = subprocess.run([str(x) for x in args], input=stdin, cwd=cwd, env=env, timeout=timeout,
                              stdout=subprocess.PIPE if quiet else None, stderr=subprocess.PIPE if quiet else None)
     if process.returncode:
