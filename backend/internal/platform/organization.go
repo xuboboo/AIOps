@@ -192,6 +192,7 @@ func (s *Server) adminRoutes() {
 		return nil
 	})
 	s.api("POST", "module-access", adminRequired, "group.open_modules", openModules)
+	s.api("POST", "module-access/actions", adminRequired, "resource.grant", addResourceActions)
 	s.api("GET", "navigation", loginRequired, "menu.list", func(c *C) any {
 		return c.Rows(`SELECT m.id AS module,m.manifest->>'label' AS module_label,menu->>'path' AS path,menu->>'label' AS label
    FROM available_modules m CROSS JOIN LATERAL jsonb_array_elements(m.manifest->'menus') menu

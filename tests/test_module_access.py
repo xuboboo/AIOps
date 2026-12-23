@@ -94,3 +94,54 @@ class ModuleAccessTest(unittest.TestCase):
         a.delete("bindings/" + grants[0]["id"])
         self.assertEqual(other.get("navigation"), [])
         a.put("groups/" + gid + "/members/" + a.user, dict(attached=False))
+
+    def test_named_resource_actions(self):
+        from test_asset import AS, server, allow_types
+
+        a = admin()
+        g = group(a, "权限快捷设置")
+        allow_types(a, g, "asset", "server")
+        a.put("groups/" + g + "/members/" + a.user, dict(attached=True))
+        u, _ = create_user(a, [g])
+        alpha = server(g)
+        beta = server(g)
+        first = u.post(AS + "servers", alpha)["id"]
+        second = u.post(AS + "servers", beta)["id"]
+        path = "module-access/actions"
+        body = dict(
+            group_id=g,
+            module="asset",
+            resource_type="server",
+            resource_id=first,
+            permissions=["asset.server.update"],
+        )
+        u.post(path, body, status=403)
+        for perm in [
+            "asset.group.update",
+            "asset.server.invalid",
+            "bastion.server.connect",
+        ]:
+            a.post(
+                path, {**body, "permissions": ["asset.server.update", perm]}, status=400
+            )
+        a.post(path, {**body, "resource_id": g}, status=403)
+        second_group = group(a)
+        scope(a, second_group, ["asset"])
+        a.put("groups/" + second_group + "/members/" + a.user, dict(attached=True))
+        a.post(path, {**body, "group_id": second_group}, status=403)
+        a.put("groups/" + second_group + "/members/" + a.user, dict(attached=False))
+        u.put(AS + "servers/" + first, {**alpha, "revision": 1}, status=403)
+        self.assertEqual(a.post(path, body)["added"], 1)
+        self.assertEqual(a.post(path, body)["added"], 0)
+        u.put(
+            AS + "servers/" + first, {**alpha, "revision": 1, "name": "已验证单项权限"}
+        )
+        u.put(AS + "servers/" + second, {**beta, "revision": 1}, status=403)
+        b = next(
+            v
+            for v in a.get("bindings")
+            if v["resource_id"] == first and "asset.server.update" in v["permissions"]
+        )
+        a.delete("bindings/" + b["id"])
+        u.put(AS + "servers/" + first, {**alpha, "revision": 2}, status=403)
+        a.put("groups/" + g + "/members/" + a.user, dict(attached=False))
