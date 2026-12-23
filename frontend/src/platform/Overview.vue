@@ -50,7 +50,7 @@ async function reload(){
   updated.value=new Date().toLocaleTimeString('zh-CN',{hour12:false})
  }catch(e){report(e)}finally{busy.value=false}
 }
-const labels:Record<string,string>={'auth.login':'登录平台','auth.refresh':'续期会话','auth.logout':'退出登录','role.create':'新增角色','binding.create':'授予组权限','group.create':'新建组织分组','binding.revoke':'撤销组授权','server.create':'登记服务器','user.create':'新增成员','settings.update':'更新通用设置','policy.update':'修改首次读取策略','module.toggle':'切换模块状态','group.open_modules':'开通业务入口','account.list':'查看账号关联','environment.list':'查询环境','collection.list':'查询资源集合','server.list':'查看服务器','business.list':'查看业务系统','library.list':'查询知识库','monitor.list':'查看监控对象','incident.list':'查看告警','ticket.list':'查看工单','template.list':'查看作业模板','project.list':'查看项目','analysis.list':'查看分析记录'}
+const labels:Record<string,string>={'auth.login':'登录平台','auth.refresh':'续期会话','auth.logout':'退出登录','role.create':'新增角色','binding.create':'授予组权限','group.create':'新建组织分组','binding.revoke':'撤销组授权','server.create':'登记服务器','user.create':'新增成员','settings.update':'更新通用设置','policy.update':'修改首次读取策略','module.toggle':'切换模块状态','group.open_modules':'开通业务入口','resource.grant':'设置操作权限','account.list':'查看账号关联','environment.list':'查询环境','collection.list':'查询资源集合','server.list':'查看服务器','business.list':'查看业务系统','library.list':'查询知识库','monitor.list':'查看监控对象','incident.list':'查看告警','ticket.list':'查看工单','template.list':'查看作业模板','project.list':'查看项目','analysis.list':'查看分析记录'}
 onMounted(reload)
 </script>
 <template>

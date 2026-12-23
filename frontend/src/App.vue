@@ -2,6 +2,8 @@
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {useRoute,useRouter} from 'vue-router'
 import {LayoutDashboard,MonitorCog,BookOpenText,FolderGit2,Bot,PanelsTopLeft,ScrollText,Activity,Server,Shield,Terminal,Settings2,Building2,Unplug,ShieldCheck,SlidersHorizontal,ChevronsUpDown,LogOut,PanelLeftClose,PanelLeftOpen,CheckCircle2,AlertCircle,X,ChevronRight,UserRound,Menu,Search,Command,KeyRound,LockKeyhole} from '@lucide/vue'
+import OperationGrant from './platform/OperationGrant.vue'
+import {focusResource} from './modules/operations'
 import {guides,landing,blockedPage} from './modules/guide'
 import Brand from './components/platform/Brand.vue'
 import Modal from './components/platform/Modal.vue'
@@ -31,6 +33,7 @@ const links=computed(()=>[
  ...(auth.user?.admin?settings:[]),
  {url:'/profile',label:'个人资料',icon:UserRound}
 ].filter(it=>it.label.toLowerCase().includes(q.value.toLowerCase())))
+const instance=ref(0)
 const current=computed(()=>auth.nav.find(n=>'/'+n.module+'/'+n.path===route.path))
 const active=computed(()=>current.value?.module_label||route.meta.label)
 const allowed=computed(()=>!!auth.user && (!route.meta.admin||auth.user.admin) && (!route.meta.business||!!current.value))
@@ -46,7 +49,8 @@ function key(e:KeyboardEvent){
  if(e.key==='Escape')close()
  if(auth.user&&e.key.toLowerCase()==='k'&&(e.ctrlKey||e.metaKey)){e.preventDefault();searchOpen.value=true}
 }
-watch(()=>route.fullPath,close)
+watch(()=>route.fullPath,()=>{close();focusResource.value=undefined})
+watch(()=>auth.user?.id,()=>{focusResource.value=undefined})
 let timer=0
 onMounted(async()=>{
  await bootstrap()
@@ -97,12 +101,16 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
   <div class="content">
    <p v-if="auth.user.settings.body.maintenance" class="warning">维护模式已开启，普通用户暂时无法访问</p>
    <nav v-if="pages.length>1" class="tabs"><router-link v-for="p in pages" :key="p.path" :to="'/'+p.module+'/'+p.path">{{p.label}}</router-link></nav>
-   <details v-if="current&&guides[current.module]" :key="current.module" class="module-help">
+   <div class="business-tools" v-if="current&&guides[current.module]">
+   <details :key="current.module" class="module-help">
     <summary>如何使用{{current.module_label}} · {{guides[current.module].first}}</summary>
     <ol><li v-for="step in guides[current.module].steps" :key="step">{{step}}</li></ol>
     <router-link v-if="auth.user.admin" to="/org/roles?tab=grants">按组和资源管理权限</router-link>
    </details>
-   <router-view v-if="allowed" :key="route.path"/>
+   <button v-if="auth.user.admin" class="link" @click="focusResource={}"><KeyRound/>设置操作权限</button>
+   <OperationGrant v-if="auth.user.admin&&focusResource" :entry="current" :focus="focusResource" @close="focusResource=undefined" @saved="focusResource=undefined;instance++"/>
+   </div>
+   <router-view v-if="allowed" :key="route.path+':'+instance"/>
   </div>
  </main>
  <Modal v-if="searchOpen" title="查找页面" readonly @close="close">
@@ -116,7 +124,9 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
 .unlock{margin-left:auto;display:flex;color:#99b1cb;font-size:11px}
 .nav-link .unlock svg.lucide{width:13px;height:13px}
 @media(min-width:801px) and (max-height:930px){.sidebar .nav-link{min-height:34px;padding:6px 13px;margin:1px 0}.sidebar .nav-section{margin:14px 14px 7px}}
-.module-help{margin:0 0 16px;font-size:13px;color:var(--muted);line-height:1.8}
+.business-tools{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+.business-tools>button{display:inline-flex;align-items:center}
+.module-help{flex:1;min-width:min(280px,100%);font-size:13px;color:var(--muted);line-height:1.8}
 .module-help summary{cursor:pointer;color:var(--primary);width:fit-content}
 .module-help[open]{padding:13px 18px;background:var(--paper);border:1px solid var(--edge);border-radius:10px}
 .module-help ol{padding-left:20px;margin:6px 0}
