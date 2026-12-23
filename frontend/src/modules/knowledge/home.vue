@@ -10,6 +10,8 @@ import CheckList from '../../components/platform/CheckList.vue'
 import Article from './components/Article.vue'
 import Diff from './components/Diff.vue'
 import Upload from './components/Upload.vue'
+import ModelLink from './components/ModelLink.vue'
+const modelDialog = ref('')
 
 const root=base('knowledge'),libs=root+'libraries',route=useRoute(),router=useRouter()
 const nav=(v:Row={})=>router.push({path:'/knowledge/home',query:v})
@@ -176,7 +178,7 @@ onMounted(async()=>{
  await load()
  if(auth.nav.some(e=>e.module==='asset'))await safe(async()=>{businesses.value=await all(base('asset')+'businesses')})
 })
-watch(()=>route.fullPath,()=>{close();load()})
+watch(()=>route.fullPath,()=>{modelDialog.value='';close();load()})
 watch(tab,load)
 onBeforeUnmount(()=>clearTimeout(timer))
 </script>
@@ -185,6 +187,7 @@ onBeforeUnmount(()=>clearTimeout(timer))
 <PageHeader :title="library?.name||'知识空间'" :description="library?.data.description||'搜索操作手册、故障复盘和配置说明'">
  <button v-if="route.query.library" @click="nav()"><ArrowLeft/>全部知识库</button>
  <button v-if="manage" @click="editLibrary(library)"><Settings/>库设置</button>
+ <button v-else-if="allowed('model')" @click="modelDialog=library.id"><Settings/>模型引用</button>
  <button v-if="manage" @click="nav({library:library.id,trash:trash?undefined:1})"><Trash2/>{{trash?'返回阅读':'回收站'}}</button>
  <button v-if="write&&!trash" @click="open('upload')"><UploadIcon/>导入</button>
  <button v-if="write&&!trash" class="primary" @click="edit()"><Plus/>编写文档</button>
@@ -290,6 +293,7 @@ onBeforeUnmount(()=>clearTimeout(timer))
  </section>
 </div>
 
+<ModelLink v-if="modelDialog" :id="modelDialog" @close="modelDialog=''"/>
 <Upload v-if="dialog==='upload'" :url="url" :docs="docs" :folders="folders" :manage="manage" @done="load" @close="close"/>
 <Modal v-else-if="dialog" :title="titles[dialog]" :busy="busy" :wide="['write','history'].includes(dialog)" @close="close" @submit="submit" :readonly="dialog==='history'&&!write||preview?.conflict"
  :confirm="({write:'保存版本',history:'恢复为新版本',delete:'确认移入回收站',move:preview?'确认移动':'预览影响',share:preview?'确认更改':'预览权限'} as Row)[dialog]">
@@ -300,7 +304,7 @@ onBeforeUnmount(()=>clearTimeout(timer))
   <label v-if="!form.id">归属组<select required v-model="form.group_id"><option v-for="g in groups" :key="g.id" :value="g.id">{{g.name}}</option></select></label>
   <label>状态<select v-model="form.state"><option value="active">启用</option><option value="disabled">停用</option></select></label>
   <p class="notice full">负责人不会自动获得权限。请通过平台角色授权组成员。</p>
-  <div class="full" v-if="form.id"><b>模型引用</b>　<span class="tag">未启用</span><p class="muted">普通搜索、正文阅读和导入均不调用模型。模型增强需通过受控调用验证。</p></div>
+  <div class="full" v-if="form.id&&allowed('model',form.id)"><button type="button" @click="modelDialog=form.id"><Settings/>模型引用</button><p class="muted">独立选择本库的系统模型和用途。普通搜索、正文阅读和导入均不调用模型。</p></div>
  </div>
  <div v-if="dialog==='folder'" class="fields">
   <label>目录名称<input v-model="form.name" required></label>

@@ -253,6 +253,7 @@ func Configure(s *Server) {
 	s.API("GET", "search", "library.search", search)
 	s.API("GET", "libraries/{id}/documents/{doc}/location", "document.locate", locate)
 	documentRoutes(s)
+	modelRoutes(s)
 }
 func asOf(r *Request) time.Time {
 	if r.Query("as_of") == "" {
