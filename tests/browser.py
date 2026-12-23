@@ -30,7 +30,7 @@ def login(page,username="admin",password=None, *, base=BASE):
 def snap(page,name,output=OUTPUT):
     page.locator('.login-form,.page-head').first.wait_for(timeout=12000)
     page.evaluate('document.fonts.ready')
-    page.wait_for_function("!document.querySelector('.loading') && !document.querySelector('.spin')")
+    page.locator('.loading, .spin').first.wait_for(state='detached',timeout=15000)
     page.screenshot(path=output/(name+'.png'),full_page=True,animations='disabled')
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),name+" horizontal overflow"
     if name=='mobile':
