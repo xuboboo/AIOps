@@ -171,7 +171,7 @@ class OTA(unittest.TestCase):
             return u.get(A+'incidents?state=active')['items']
         wait_for(lambda:len(active())==1,25)
         one=active()[0]
-        self.assertEqual(self.p['id'],one['target_id'])
+        self.assertEqual(self.p['id'],one['target'])
         self.assertEqual(first.id,one['dimension'])
         self.assertEqual('available',first.call('check')['status'])
         u.put(self.path+'/timeout',dict(threshold_seconds=0))
