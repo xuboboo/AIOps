@@ -26,7 +26,7 @@ class EndPoint:
     def __init__(self, test, a, g, library):
         if DEPLOY.name != "aiops-check":
             raise ValueError("requires disposable project")
-        label = "model-" + uid()[:9]
+        label = "model-" + uid()[:8]
         self.model = "chat-" + uid()[:8]
         self.name = DEPLOY.name + "-" + label
         self.secret = password()
@@ -77,7 +77,12 @@ class EndPoint:
         self.path = "connections/" + self.c
         self.grant = grant(a, g, self.c, "connection", "knowledge.connection.use")
         self.approve(a, library)
-        wait_for(lambda: a.post(self.path + "/test")["healthy"])
+        try:
+            wait_for(lambda: a.post(self.path + "/test")["healthy"], 8)
+        except AssertionError as exc:
+            counts = self.count()
+            raise AssertionError(f"probe failed, accepted={counts.count('probe')}, "
+                                 f"rejected={counts.count('unauthorized')}, other={counts.count('unexpected')}") from exc
         self.spec = dict(
             name=label,
             model_id=self.model,
