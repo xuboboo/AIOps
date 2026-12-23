@@ -18,6 +18,8 @@ type Metric struct {
 }
 
 var metrics = map[string]Metric{
+	"signoz_logs":                       {"日志量", "条", "signoz"},
+	"signoz_spans":                      {"链路跨度数量", "个", "signoz"},
 	"aiops_cpu_percent":                 {"CPU 使用率", "%", "server"},
 	"aiops_memory_percent":              {"内存使用率", "%", "server"},
 	"aiops_disk_percent":                {"磁盘使用率", "%", "server"},
@@ -48,6 +50,12 @@ func sampleDigest(v float64) string { return Hash(strconv.FormatFloat(v, 'g', -1
 func inScope(m Record, metric string) bool {
 	desc, ok := metrics[metric]
 	if !ok {
+		return false
+	}
+	if desc.Kind == "signoz" {
+		return m.Data["provider"] == "signoz"
+	}
+	if m.Data["provider"] == "langfuse" {
 		return false
 	}
 	return desc.Kind == m.Data["target_kind"] || desc.Kind == "gpu" && m.Data["target_kind"] == "server"

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,6 +107,11 @@ func (s *Server) exchangeRoutes() {
 			c.Peer, v.Operation, v.Connection, c.Peer+"/"+v.Consumer).Scan(&verb, &path, &ct, &auth, &storage, &token))
 		Permit((token == "" && v.Token == nil) || (token != "" && v.Token != nil && token == v.Token.Permission))
 		Permit(!strings.Contains(path, "..") && !strings.Contains(path, "//") && strings.HasPrefix(path, "/"))
+		if c.Peer == "observability" && v.Operation == "usage" {
+			Permit(t.Provider == "langfuse" && verb == "GET" && OneOf(path, "/api/public/v2/metrics", "/api/public/metrics") && auth == "basic" && len(v.Payload) <= 4096)
+			path += "?query=" + url.QueryEscape(string(v.Payload))
+			v.Payload = nil
+		}
 		Require(verb == "POST" || len(v.Payload) == 0, "只读探测不接受报文")
 		ctx, cancel := context.WithTimeout(c, 8*time.Second)
 		defer cancel()

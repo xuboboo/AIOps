@@ -6,7 +6,7 @@ const labels:Row={health:'服务检查',uptime:'运行时长',space:'系统盘�
 <template>
 <div class="stack">
  <div class="block-head"><h2>{{plan.name}} · V{{plan.parameters.version}}</h2><span class="tag">{{plan.risk}} · 只读</span></div>
- <p>Go SSH · 每批 {{plan.parameters.batch_size}} 台 · 每步 {{plan.parameters.timeout_seconds}} 秒 · 任一步骤失败后停止后续批次</p>
+ <p>{{plan.program.engine==='ansible-runner-v1'?'Ansible Runner v1':'Go SSH'}} · 每批 {{plan.parameters.batch_size}} 台 · 每步 {{plan.parameters.timeout_seconds}} 秒 · 任一步骤失败后停止后续批次</p>
  <p>检查顺序　{{plan.program.checks.map((key:string)=>labels[key]).join(' → ')}}</p>
  <small>脚本 SHA-256　{{plan.script_digest}}</small>
  <div class="table-wrap"><table>

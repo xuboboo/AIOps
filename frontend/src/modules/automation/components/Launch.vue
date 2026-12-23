@@ -9,7 +9,7 @@ const emit=defineEmits(['close','added'])
 const root=base('automation'),v=props.template
 const servers=ref<Row[]>([]),accounts=ref<Row[]>([]),collections=ref<Row[]>([]),selection=ref<string[]>([])
 const busy=ref(false),preview=ref<Row>(),identities=ref<Row>({})
-const spec=ref<Row>({template_id:v.id,version:v.data.active,batch_size:1,timeout_seconds:15,collection_id:'',purpose:'inspection',channels:['inbox']})
+const spec=ref<Row>({template_id:v.id,version:v.data.active,batch_size:1,timeout_seconds:v.data.engine==='ansible-runner-v1'?30:15,collection_id:'',purpose:'inspection',channels:['inbox']})
 const choices=computed(()=>servers.value.filter(a=>a.data.test&&a.data.environment==='测试'&&can('automation.server.execute',a.id)).map(a=>({id:a.id,name:a.name,sub:a.data.address+' · '+a.data.region})))
 function available(id:string){return accounts.value.filter(a=>a.data.resource_id===id&&a.data.purposes.includes('automation')&&can('automation.account.use',a.id))}
 function chooseCollection(){
@@ -23,6 +23,15 @@ onMounted(async()=>{
   const [nodes,users,lists]=await Promise.all([all(prefix+'servers'+q),all(prefix+'accounts'+q),all(prefix+'collections'+q)])
   servers.value=nodes
   accounts.value=users.filter(a=>a.group_id===v.group_id)
+  if(v.retry){
+   const previous=v.retry.snapshot.parameters
+   Object.assign(spec.value,{purpose:previous.purpose,timeout_seconds:previous.timeout_seconds,batch_size:previous.batch_size})
+   for(const {server_id,account_id} of previous.targets||[]){
+    if(!choices.value.some(c=>c.id===server_id))continue
+    selection.value.push(server_id)
+    if(available(server_id).some(a=>a.id===account_id))identities.value[server_id]=account_id
+   }
+  }
   collections.value=lists.filter(c=>can('automation.collection.use',c.id))
  })
  busy.value=false
@@ -50,6 +59,7 @@ async function submit(){
  </div>
  <div class="stack" v-else>
   <h2>{{v.name}} · V{{spec.version}}</h2>
+  <p v-if="v.retry" class="notice">重新申请会生成新作业。已按当前权限预选 {{selection.length}} 台，原作业共 {{v.retry.snapshot.targets.length}} 台。请核对已成功的步骤并调整范围，重新预检和审批。</p>
   <div class="fields">
    <label>目的<select v-model="spec.purpose"><option value="inspection">例行巡检</option><option value="diagnosis">故障排查</option><option value="verification">变更后验证</option></select></label>
    <label>目标来源<select v-model="spec.collection_id" @change="chooseCollection"><option value="">单独选择资产</option><option v-for="c in collections" :value="c.id" :key="c.id">{{c.name}}</option></select></label>

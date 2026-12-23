@@ -66,6 +66,10 @@ def build_image(name, *, assets=True):
     web = ROOT / 'frontend/dist'
     digest = hashlib.sha256(binary.read_bytes())
     dockerfile = ROOT / ('deploy/Build.Dockerfile' if name == 'build-runner' else 'deploy/Service.Dockerfile')
+    if name == 'ops-worker':
+        dockerfile = ROOT / 'deploy/Ops.Dockerfile'
+        requirements = ROOT / 'deploy/ops-requirements.txt'
+        digest.update(requirements.read_bytes())
     digest.update(dockerfile.read_bytes())
     if name == 'gateway' and assets:
         if not (web / 'index.html').exists():
@@ -79,6 +83,8 @@ def build_image(name, *, assets=True):
     if prev.returncode:
         target = stage / digest.hexdigest()[:24]
         target.mkdir(exist_ok=True)
+        if name == 'ops-worker':
+            shutil.copy2(requirements, target / requirements.name)
         shutil.copy2(binary, target / 'service')
         shutil.copy2(dockerfile, target / 'Dockerfile')
         if name == 'gateway' and assets:

@@ -14,8 +14,12 @@ docker network connect aiops_ingress aiops-platform-1
 
 停用临时出口可运行 `docker network disconnect aiops_ingress aiops-platform-1`。
 
+## 隔离演示模型
+
+执行 `.\.venv\Scripts\python.exe scripts/local_inference.py` 可为本机演示项目接入独立的 Qwen 0.5B 推理服务。该服务使用容器网络专用地址 `http://aiops-inference:8000/v1`。见[启动与验证步骤](deploy/professional.md)。
+
 ## 验收边界
 
 「模型与价格版本」用于登记计价资料，登记后不会自动成为推理配置。测试通过的标准为收到非空模型回答。连接失败时先检查出站网络和服务监听地址，再检查鉴权、模型标识和协议路径。不要把密钥写入 URL。
 
-本地验证覆盖五类配置保存、默认项唯一性、密钥不回显和删除。Go TLS 测试服务检查请求路径、认证头、输出上限、正常回答和 503 响应。该测试没有使用外部供应商的模型权重，具体服务需要独立联调。
+本地验证覆盖五类配置保存、默认项唯一性、密钥不回显和删除。Go TLS 测试服务检查请求路径、认证头、输出上限、正常回答和 503 响应。另在 Chrome 中用本地 Qwen 权重实测了连接测试、知识检索问答和运维报告解读。云服务、Ollama 与 vLLM 实例需要独立联调。

@@ -15,7 +15,7 @@ type Program struct {
 }
 
 func (p Program) Supports() bool {
-	if p.Engine != "go-ssh" || !OneOf(p.Risk, "L1", "L2") || len(p.Checks) == 0 || len(p.Checks) > 3 {
+	if !OneOf(p.Engine, "go-ssh", "ansible-runner-v1") || !OneOf(p.Risk, "L1", "L2") || len(p.Checks) == 0 || len(p.Checks) > 3 {
 		return false
 	}
 	for i, step := range p.Checks {

@@ -102,8 +102,16 @@ func window(r *Request) any {
 	seconds := int(end.Sub(start).Seconds()) + 1
 	prom := fmt.Sprintf(`%s{aiops_monitor_id="%s",aiops_target_id="%s"}[%ds]`, metric, m.ID, Str(m.Data, "target_id"), seconds)
 	form := url.Values{"query": {prom}, "time": {end.Format(time.RFC3339Nano)}}
-	response := alive(r, v, "query", []byte(form.Encode()), access)
-	values := decode(response.Body, m, metric, start.UnixMilli(), end.UnixMilli())
+	var values map[int64]float64
+	if v.Data["provider"] == "signoz" {
+		step = max(step, 60)
+		result["interval_seconds"] = step
+		response := alive(r, v, "range", sigQuery(m, metric, start.UnixMilli(), end.UnixMilli(), step), access)
+		values = sigValues(response.Body, m, start.UnixMilli(), end.UnixMilli())
+	} else {
+		response := alive(r, v, "query", []byte(form.Encode()), access)
+		values = decode(response.Body, m, metric, start.UnixMilli(), end.UnixMilli())
+	}
 	if v.Data["provider"] == "signoz" && r.Query("as_of") == "" {
 		// A source sample time is not a visibility time. On native read-only
 		// integrations the earliest locally verified observation is conservative.

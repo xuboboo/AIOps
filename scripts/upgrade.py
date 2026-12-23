@@ -53,7 +53,7 @@ def upgrade(port):
     config, records = json.loads(old_config), json.loads(old_lock)
     components = ("platform", "gateway") + tuple(
         component
-        for component in ("aiops", "automation", "delivery")
+        for component in ("aiops", "automation", "delivery", "ops-worker", "observability")
         if component in config["services"]
     )
     for key in components:

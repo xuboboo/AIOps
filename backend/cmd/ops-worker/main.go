@@ -96,7 +96,13 @@ func inspect(ctx context.Context, t *execution.Task, work Work, i int, link *con
 		Permit(ok.Allow)
 		start := Now()
 		limited, stop := context.WithTimeout(ctx, time.Duration(work.Timeout)*time.Second)
-		val, why := link.Check(limited, name)
+		var val controlledssh.Reading
+		var why string
+		if work.Program.Engine == "ansible-runner-v1" {
+			val, why = play(limited, name, link.Check)
+		} else {
+			val, why = link.Check(limited, name)
+		}
 		if limited.Err() == context.DeadlineExceeded && why != "" {
 			why = "timeout"
 		}

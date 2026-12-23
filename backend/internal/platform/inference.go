@@ -28,7 +28,7 @@ func modelURL(raw string) (string, bool) {
 	if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || strings.Contains(u.Path, "..") {
 		return "", false
 	}
-	local := u.Hostname() == "host.docker.internal" && (u.Port() == "11434" || u.Port() == "8000") && (u.Path == "" || u.Path == "/v1")
+	local := (u.Hostname() == "aiops-inference" && u.Port() == "8000" || u.Hostname() == "host.docker.internal" && (u.Port() == "11434" || u.Port() == "8000")) && (u.Path == "" || u.Path == "/v1")
 	if !local && (u.Scheme != "https" || u.Port() != "" && u.Port() != "443") {
 		return "", false
 	}
@@ -55,7 +55,7 @@ func modelClient(seconds int) *http.Client {
 		}
 		for _, ip := range ips {
 			ip = ip.Unmap()
-			if !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsPrivate() && host != "host.docker.internal" || strings.HasPrefix(ip.String(), "0.") {
+			if !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsPrivate() && host != "host.docker.internal" && host != "aiops-inference" || host == "aiops-inference" && (!ip.IsPrivate() || port != "8000") || strings.HasPrefix(ip.String(), "0.") {
 				continue
 			}
 			if ip.Is4() && ip.As4()[0] == 100 && ip.As4()[1]&192 == 64 {

@@ -78,6 +78,16 @@ function review(s:Row,decision:string){
 function approve(accept:boolean){
  if(job.value)return change('jobs/'+job.value.id+'/approval',{digest:job.value.digest,accept},accept?'已进入调度':'已驳回')
 }
+async function retry(previous:Row){
+ busy.value=true
+ await safe(async()=>{
+  const t=await api(root+'templates/'+previous.template_id)
+  if(!t.data.active||t.data.active!==previous.version){notify('原模板版本不再生效，请从模板页重新发起','error');return}
+  close()
+  launch.value={...t,retry:previous}
+ })
+ busy.value=false
+}
 function interrupt(v:Row){
  if(confirm('已完成的步骤将保留，尚未确认的远端结果需要核验。确定申请取消？'))change('jobs/'+v.id+'/cancel',{},'已登记取消请求')
 }
@@ -111,7 +121,7 @@ onUnmounted(close)
   <div v-else class="table-wrap">
    <table v-if="templates"><thead><tr><th>作业模板</th><th>生效版本</th><th>风险</th><th>状态</th><th>最近更新</th><th>操作</th></tr></thead>
     <tbody><tr v-for="v in data.items" :key="v.id">
-     <td><b>{{v.name}}</b><small>{{short(v.id)}} · Go SSH</small></td><td>{{v.data.active?'V'+v.data.active:'—'}}</td><td>{{v.data.risk||'—'}}</td><td>{{states[v.state]}}</td><td>{{stamp(v.updated_at)}}</td>
+     <td><b>{{v.name}}</b><small>{{short(v.id)}} · {{v.data.active?(v.data.engine==='ansible-runner-v1'?'Ansible Runner v1':'Go SSH'):'待审核'}}</small></td><td>{{v.data.active?'V'+v.data.active:'—'}}</td><td>{{v.data.risk||'—'}}</td><td>{{states[v.state]}}</td><td>{{stamp(v.updated_at)}}</td>
      <td><div class="toolbar"><button class="link" @click="inspect(v)"><History/>版本</button>
       <button v-if="v.data.active&&can('automation.template.execute',v.id)&&can('automation.group.run',v.group_id)" @click="launch=v"><Play/>发起</button></div></td>
     </tr></tbody>
@@ -135,6 +145,7 @@ onUnmounted(close)
  <div class="stack">
   <label>名称<input :disabled="!!form.id" v-model.trim="form.name" required maxlength="72"></label>
   <label v-if="!form.id">工作组<select v-model="form.group_id"><option v-for="g in groups" :key="g.id" :value="g.id">{{g.name}}</option></select></label>
+  <label>执行引擎<select v-model="form.program.engine"><option value="go-ssh">Go SSH</option><option value="ansible-runner-v1">Ansible Runner · 受控巡检 v1</option></select></label>
   <label>风险等级<select v-model="form.program.risk"><option value="L1">L1 · 低</option><option value="L2">L2 · 一般</option></select></label>
   <h2>标准检查步骤</h2>
   <label class="check" v-for="(label,k) in checks" :key="k"><input type="checkbox" v-model="form.program.checks" :value="k">{{label}}</label>
@@ -184,6 +195,7 @@ onUnmounted(close)
   </details>
  </div>
  <template #extra>
+  <button v-if="['failed','partial'].includes(job.state)&&job.actor===auth.user?.id&&can('automation.template.execute',job.template_id)&&can('automation.group.run',job.snapshot.group_id)" :disabled="busy" type="button" @click="retry(job)">重新预检并申请</button>
   <template v-if="reviewable">
    <button :disabled="busy" type="button" @click="approve(false)">驳回</button>
    <button :disabled="busy" type="button" class="primary" @click="approve(true)">批准并排队</button>

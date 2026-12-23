@@ -154,7 +154,7 @@ func bind(r *Request) any {
 	var target Record
 	r.Read("asset", "/resources/"+in.Target, &target)
 	Permit(target.Group == v.Group && target.State == "active")
-	Check(v.State == "active" && v.Data["provider"] != "langfuse", "实例不可用于主机观测")
+	Check(v.State == "active", "实例不可用于主机观测")
 	Visible(allowed(r, v.Group, r.Item("instance", "read", v.ID), connection(r, v), r.Item(target.Kind, "read", target.ID)))
 	data := M{"instance_id": v.ID, "target_id": target.ID, "target_kind": target.Kind, "exporter": net.JoinHostPort(Str(target.Data, "address"), "9100"), "environment": target.Data["environment"], "interval_seconds": in.Step, "provider": v.Data["provider"]}
 	return r.Create("monitor", target.Name, v.Group, r.Key(in.Instance, in.Target), "active", data)
@@ -224,6 +224,7 @@ func Configure(s *Server) {
 		r.Retire(m)
 		return nil
 	})
+	s.API("GET", "monitors/{id}/usage", "monitor.read", usage)
 	s.API("GET", "monitors/{id}/configuration", "monitor.configure", config)
 	s.API("GET", "monitors/{id}/window", "monitor.query", window)
 	s.API("GET", "metrics", "monitor.metrics", func(r *Request) any { return metrics })

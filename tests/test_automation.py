@@ -35,9 +35,9 @@ class Automation(unittest.TestCase):
     def allow_second(self):
         return grant(self.a,self.g,self.h2.server,'server','automation.server.execute')
 
-    def template(self,checks=None):
+    def template(self,checks=None,engine='go-ssh'):
         u,review,g,a=self.u,self.review,self.g,self.a
-        p=dict(engine='go-ssh',risk='L1',checks=checks or ['health','space'])
+        p=dict(engine=engine,risk='L1',checks=checks or ['health','space'])
         t=u.post(AUTO+'templates',dict(name='测试主机检查',group_id=g,program=p))
         path=AUTO+'templates/'+t['id']
         grant(a,g,t['id'],'template',*['automation.template.'+x for x in ['review','execute','approve','edit','disable']])
@@ -111,6 +111,14 @@ class Automation(unittest.TestCase):
         from task_analysis import investigate
         investigate(self,a,u,self.g,job['id'],'job',True)
         print('T03 standard job',job['request_id'],'blocked',trace)
+
+    def test_ansible_runner(self):
+        host,_=self.hosts()
+        self.template(['health','space'],engine='ansible-runner-v1')
+        url,job=self.submit(host,timeout_seconds=30)
+        row=self.wait(url,['succeeded'],seconds=75)
+        self.assertEqual(['inspect-health','inspect-space'],host.received())
+        self.assertEqual(2,len(row['steps']))
 
     def test_host_key_preflight(self):
         h1,h2=self.hosts(bad_key=True)
