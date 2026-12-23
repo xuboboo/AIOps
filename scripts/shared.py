@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import secrets
+from shlex import quote
 import shutil
 import subprocess
 import time
@@ -176,7 +177,7 @@ def initialize(d):
     b=d.bootstrap
     root=(b.root/'minio/root-user').read_text()
     password=b.secret('minio/root-password')
-    init=f'/mc alias set local https://minio:9000 {root} {password} --api S3v4 >/dev/null\n'
+    init=f'/mc alias set --api S3v4 -- local https://minio:9000 {quote(root)} {quote(password)} >/dev/null\n'
     script=[init,"/mc ready local >/dev/null"]
     for name in RETIRED_STORE:
         script.append(f"if /mc admin user info local app-{name} >/dev/null 2>&1; then /mc admin user disable local app-{name}; fi")
@@ -194,7 +195,7 @@ def initialize(d):
         script += [f"/mc mb --ignore-existing local/{bucket}",
                    f"echo '{json.dumps(policy)}' >/tmp/policy.json",
                    f"/mc admin policy create local {user} /tmp/policy.json",
-                   f"/mc admin user info local {user} >/dev/null 2>&1 || /mc admin user add local {user} {pwd}",
+                   f"/mc admin user info local {user} >/dev/null 2>&1 || /mc admin user add -- local {user} {quote(pwd)}",
                    f"/mc admin policy attach local {user} --user {user}"]
     for attempt in range(5):
         try:

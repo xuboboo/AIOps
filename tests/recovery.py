@@ -86,6 +86,10 @@ def boot(d):
     d.report["core_twice_s"] = elapsed(start)
     print("Empty installation and idempotence", before, flush=True)
     replicas(d, admin())
+    # Leading hyphens in valid, generated secrets must never be parsed as CLI flags.
+    from bootstrap import private
+    private(d.bootstrap.root/'minio/root-password','-'+password())
+    private(d.bootstrap.root/'install/storage-knowledge','-'+password())
     current = selected(["asset", "knowledge"])
     d.initialize(current, d.port, rebuild=["platform"])
     before = counter(d)
@@ -231,7 +235,7 @@ def pg(d, *args, data=None):
 def object_bytes(d, key, value=None):
     assert re.fullmatch(r"document/[a-f0-9-]{36}/[a-f0-9]{64}", key)
     conf = credentials(d.bootstrap)[0]["knowledge"]
-    script = f"""/mc alias set library https://minio:9000 {conf["access"]} {conf["secret"]} --api S3v4 >/dev/null
+    script = f"""/mc alias set --api S3v4 -- library https://minio:9000 {conf["access"]} {conf["secret"]} >/dev/null
 """
     if value is not None:
         assert key.endswith("/" + hashlib.sha256(value).hexdigest())

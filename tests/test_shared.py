@@ -31,7 +31,7 @@ class Shared(unittest.TestCase):
         commands = ['set +x']
         for name in ['itsm','knowledge']:
             v = self.storage[name]
-            commands.append(f"/mc alias set {name} https://minio:9000 {v['access']} {v['secret']} --api S3v4 >/dev/null")
+            commands.append(f"/mc alias set --api S3v4 -- {name} https://minio:9000 {v['access']} {v['secret']} >/dev/null")
             commands.append(f"printf 'isolated-{name}' | /mc pipe {name}/aiops-{name}/checks/scope.txt >/dev/null")
             commands.append(f"test \"$(/mc cat {name}/aiops-{name}/checks/scope.txt)\" = isolated-{name}")
         commands += [
