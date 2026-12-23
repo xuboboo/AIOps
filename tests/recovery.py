@@ -314,9 +314,9 @@ def restore(d, partial=False):
         "REVOKE CREATE ON SCHEMA public FROM PUBLIC; REVOKE TEMP ON DATABASE postgres FROM PUBLIC;"
     )
     for name in ("platform", "asset", "knowledge"):
-        roles = d.bootstrap.roles(name).partition("CREATE SCHEMA")[0]
-        assert "END $bootstrap$;" in roles
-        d.sql(roles)
+        d.sql(d.bootstrap.role_statements(name))
+        assert d.sql(f"SELECT 'search_path={name}'=ANY(rolconfig) FROM pg_roles "
+                     f"WHERE rolname='{name}_app'") == "t"
     params = [
         "pg_restore",
         "-U",

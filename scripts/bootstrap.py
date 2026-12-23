@@ -106,7 +106,7 @@ class Bootstrap:
         FROM services s WHERE name='{name}' AND NOT EXISTS(SELECT 1 FROM service_identities i WHERE i.service_id=s.id);
         """
 
-    def roles(self, module):
+    def role_statements(self, module):
         runtime = self.secret(f'install/{module}.db')
         migrator = self.secret(f'install/{module}.migration')
         return f"""
@@ -119,13 +119,17 @@ class Bootstrap:
           CREATE ROLE {module}_app LOGIN PASSWORD '{runtime}';
          END IF;
         END $bootstrap$;
-        CREATE SCHEMA IF NOT EXISTS {module} AUTHORIZATION {module}_migration;
-        REVOKE ALL ON SCHEMA {module} FROM PUBLIC;
-        GRANT USAGE ON SCHEMA {module} TO {module}_app;
         ALTER ROLE {module}_app SET search_path={module};
         ALTER ROLE {module}_migration SET search_path={module};
         ALTER ROLE {module}_app SET statement_timeout='15s';
         ALTER ROLE {module}_app SET idle_in_transaction_session_timeout='30s';
+        """
+
+    def roles(self, module):
+        return self.role_statements(module) + f"""
+        CREATE SCHEMA IF NOT EXISTS {module} AUTHORIZATION {module}_migration;
+        REVOKE ALL ON SCHEMA {module} FROM PUBLIC;
+        GRANT USAGE ON SCHEMA {module} TO {module}_app;
         SET ROLE {module}_migration;
         SET search_path={module};
         CREATE TABLE IF NOT EXISTS migrations(name text PRIMARY KEY,checksum text NOT NULL, applied_at timestamptz DEFAULT now());
