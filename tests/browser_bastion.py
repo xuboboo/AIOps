@@ -1,5 +1,4 @@
 """Browser exercise of the production bundle, the WSS origin check and actual SSH."""
-import unittest
 from test_bastion import Bastion
 from client import Client,BASE,uid,password,wait_for
 from browser import chrome,login,snap
@@ -41,9 +40,11 @@ def exercise(case,page):
         page.get_by_role('button',name='刷新',exact=True).click()
         page.wait_for_timeout(600)
     play.click()
-    expect(page.locator('dialog .asciinema-player')).to_be_visible(timeout=7000)
-    page.locator('dialog .asciinema-player').click()
-    page.wait_for_timeout(900)
+    start=pane.get_by_role('button',name='Play',exact=True)
+    expect(start).to_be_visible(timeout=7000)
+    start.click()
+    expect(pane).to_contain_text('1 ok',timeout=7000)
+    expect(pane).to_contain_text('已拦截',timeout=7000)
     snap(page,'playback')
     page.keyboard.press('Escape')
     page.get_by_role('button',name='详情',exact=True).click()
