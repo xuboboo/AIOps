@@ -9,7 +9,7 @@ PasswordAuthentication no
 PermitEmptyPasswords no
 KbdInteractiveAuthentication no
 PermitRootLogin no
-AllowUsers reporter viewer publisher
+AllowUsers reporter viewer publisher exchange
 PermitUserEnvironment no
 PermitUserRC no
 PermitTTY no
@@ -22,6 +22,9 @@ LogLevel VERBOSE
 Subsystem sftp internal-sftp
 Match User reporter,viewer
     ForceCommand /usr/local/bin/inspect
+Match User exchange
+    ChrootDirectory /srv/exchange
+    ForceCommand internal-sftp -d /files -u 0077
 Match User publisher
     ChrootDirectory /srv/publish
     ForceCommand internal-sftp -d /artifacts -u 0077

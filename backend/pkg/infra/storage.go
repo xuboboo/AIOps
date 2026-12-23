@@ -66,3 +66,14 @@ func (s Storage) Ready(ctx context.Context) bool {
 	ok, err := s.client.BucketExists(ctx, s.bucket)
 	return ok && err == nil
 }
+
+// PurgeRecording accepts only the stored, immutable object for one expired session.
+// Server-side bucket policy independently limits the only DeleteObject permission.
+func (s Storage) PurgeRecording(ctx context.Context, id string, ref Object) {
+	Permit(IsID(id) && regexp.MustCompile("^[0-9a-f]{64}$").MatchString(ref.Digest) && ref.Key == "casts/"+id+"/"+ref.Digest)
+	limited, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	Must(s.client.RemoveObject(limited, s.bucket, ref.Key, minio.RemoveObjectOptions{}))
+	_, err := s.client.StatObject(limited, s.bucket, ref.Key, minio.StatObjectOptions{})
+	Check(err != nil && minio.ToErrorResponse(err).StatusCode == 404, "无法确认过期录像已清除")
+}

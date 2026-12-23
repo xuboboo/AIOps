@@ -6,6 +6,7 @@ from catalog import ROOT
 
 # pool -> [identity, issuer module, (capability, exact target action)]
 POLICY={
+    'session':('session-gateway','bastion',[]),
     'ops':('ops-worker','automation',[('ssh-inspection','automation.server.execute')]),
     'build':('build-runner','delivery',[('native-package','delivery.project.build'),('container-package','delivery.project.build')]),
     'release':('release-runner','delivery',[('release-package','delivery.server.release')]),
@@ -31,7 +32,7 @@ def identities(d):
 def networks(d,config,images):
     from d0 import service
     for who,(pool,module,routes) in d.workers.items():
-        seg='runner-'+pool
+        seg='session' if pool=='session' else 'runner-'+pool
         config['networks'][seg]={'internal':True}
         config['services'][module]['networks'].append(seg)
         config['services'][who]=service(images[who]['image'],networks=[seg],cap_drop=['ALL'],

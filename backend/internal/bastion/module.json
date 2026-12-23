@@ -1,0 +1,87 @@
+{
+  "id": "bastion",
+  "label": "运维访问与堡垒机",
+  "order": 10,
+  "service": "bastion",
+  "port": 8080,
+  "installed": true,
+  "contractVersion": "v1",
+  "version": "0.1.0",
+  "requires": [
+    "asset"
+  ],
+  "callbacks": [],
+  "permissions": [
+    "bastion.policy.create",
+    "bastion.policy.read",
+    "bastion.policy.manage",
+    "bastion.server.read",
+    "bastion.server.configure",
+    "bastion.server.apply",
+    "bastion.server.approve",
+    "bastion.server.connect",
+    "bastion.server.command",
+    "bastion.server.list",
+    "bastion.server.upload",
+    "bastion.server.download",
+    "bastion.server.history",
+    "bastion.server.audit",
+    "bastion.server.terminate",
+    "bastion.server.playback",
+    "bastion.account.read",
+    "bastion.account.use",
+    "bastion.account.approve"
+  ],
+  "menus": [
+    {
+      "path": "access",
+      "label": "运维访问",
+      "order": 1,
+      "any": [
+        "bastion.policy.read",
+        "bastion.server.apply"
+      ]
+    },
+    {
+      "path": "requests",
+      "label": "访问申请",
+      "order": 2,
+      "any": [
+        "bastion.server.apply",
+        "bastion.server.approve"
+      ]
+    },
+    {
+      "path": "sessions",
+      "label": "在线会话",
+      "order": 3,
+      "any": [
+        "bastion.server.connect",
+        "bastion.server.terminate"
+      ]
+    },
+    {
+      "path": "audit",
+      "label": "会话审计",
+      "order": 4,
+      "any": [
+        "bastion.server.history",
+        "bastion.server.audit",
+        "bastion.server.playback"
+      ]
+    },
+    {
+      "path": "policies",
+      "label": "访问策略",
+      "order": 5,
+      "any": [
+        "bastion.policy.create",
+        "bastion.policy.manage"
+      ]
+    }
+  ],
+  "health": {
+    "live": "/healthz",
+    "ready": "/readyz"
+  }
+}

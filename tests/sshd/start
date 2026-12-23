@@ -7,6 +7,7 @@ mkdir -m 0755 /run/trusted
 cp /lab/*.principal /run/trusted/
 chmod 0644 /run/trusted/*.principal
 chown publisher /srv/publish/artifacts
+chown exchange /srv/exchange/files
 touch /run/received
 chmod 0622 /run/received
 exec /usr/sbin/sshd -D -e

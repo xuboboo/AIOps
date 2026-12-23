@@ -63,7 +63,7 @@ def escrow(d):
     storage,broker=credentials(b)
     for purpose,records in [('storage',storage),('broker',broker)]:
         for name,value in records.items():
-            if name not in d.actors and name not in POOLS and name!='session-gateway':
+            if name not in d.actors and (name not in POOLS or purpose=='storage'):
                 continue
             sealed=b.seal(name+'/'+purpose,json.dumps(value))
             sql.append(f"INSERT INTO platform.workload_secrets(service,purpose,cipher) VALUES('{name}','{purpose}',decode('{sealed}','hex')) ON CONFLICT DO NOTHING;")
@@ -172,6 +172,9 @@ def initialize(d):
             {'Effect':'Allow','Action':['s3:GetBucketLocation','s3:ListBucket'],'Resource':['arn:aws:s3:::'+bucket]},
             {'Effect':'Allow','Action':['s3:GetObject','s3:PutObject','s3:AbortMultipartUpload','s3:ListMultipartUploadParts'],
              'Resource':['arn:aws:s3:::'+bucket+'/*']}]}
+        if name=='bastion':
+            policy['Statement'].append({'Effect':'Allow','Action':['s3:DeleteObject'],
+                                        'Resource':['arn:aws:s3:::'+bucket+'/casts/*']})
         script += [f"/mc mb --ignore-existing local/{bucket}",
                    f"echo '{json.dumps(policy)}' >/tmp/policy.json",
                    f"/mc admin policy create local {user} /tmp/policy.json",

@@ -31,8 +31,8 @@ def fingerprint(pub):
 
 
 class LabHost:
-    def __init__(self,test,a,user,group,*,module='automation',delay=0,bad_key=False):
-        username,network={'automation':('reporter','runner-ops'),'bastion':('viewer','session'),'delivery':('publisher','runner-release')}[module]
+    def __init__(self,test,a,user,group,*,module='automation',delay=0,bad_key=False,files=False):
+        username,network={'automation':('reporter','runner-ops'),'bastion':('exchange' if files else 'viewer','session'),'delivery':('publisher','runner-release')}[module]
         tag=uid()
         self.name='aiops-sshd-'+tag[:8]
         path=DEPLOY.where/'secrets'/'test-hosts'/tag
@@ -48,6 +48,7 @@ class LabHost:
         run('docker','run','-d','--rm','--name',self.name,'--network',DEPLOY.name+'_'+network,
             '--read-only','--pids-limit','40','--memory','64m','--security-opt','no-new-privileges',
             '-v',str(path)+':/lab:ro','--tmpfs','/run:rw,nosuid,noexec,nodev,size=1m',
+            '--tmpfs','/srv/exchange/files:rw,nosuid,noexec,nodev,size=1m',
             '--tmpfs','/srv/publish/artifacts:rw,nosuid,noexec,nodev,size=24m',IMAGE,quiet=True)
         test.addCleanup(self.close)
         self.ip=run('docker','inspect','-f','{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',self.name,quiet=True)
