@@ -1,12 +1,17 @@
-"""Update the in-place D0 console and the services needed by its new entry points."""
+"""Upgrade installed D0 services and workers without bootstrapping new identities."""
 
 import argparse
 import json
 import os
 import shutil
 import ssl
+import tempfile
 import urllib.request
 
+from pathlib import Path
+
+from catalog import TRUST
+from runners import active
 from d0 import Deployment, LOCAL, ROOT, build_image, run
 
 
@@ -29,10 +34,39 @@ def target(port):
 
 
 def replace_file(path, contents):
-    staged = path.with_name(path.name + ".upgrade")
-    with staged.open("xb") as f:
-        f.write(contents)
-    staged.replace(path)
+    f = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    staged = Path(f.name)
+    try:
+        with f:
+            f.write(contents)
+            f.flush()
+            os.fsync(f.fileno())
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def upgrade_plan(services):
+    modules = [name for name in TRUST if name in services]
+    workers = [name for name in active(modules) if name in services]
+    return ["platform", "gateway", *modules, *workers], ["platform", *modules]
+
+
+def verify_existing(where, schemas):
+    root = where / "secrets"
+    required = [
+        "ca/tls.crt",
+        "platform/vault_key",
+        *[name + "/db_runtime" for name in schemas],
+    ]
+    for rel in required:
+        path = root / rel
+        if not path.is_file() or path.stat().st_size == 0:
+            raise RuntimeError(
+                f"Missing deployment material: {rel}. Restore from the original installation."
+            )
+    if (root / "platform/vault_key").stat().st_size != 32:
+        raise RuntimeError("Invalid vault key size")
 
 
 def probe(d, port):
@@ -51,11 +85,8 @@ def upgrade(port):
     d = target(port)
     old_config, old_lock = d.file.read_bytes(), d.lock.read_bytes()
     config, records = json.loads(old_config), json.loads(old_lock)
-    components = ("platform", "gateway") + tuple(
-        component
-        for component in ("aiops", "automation", "delivery", "ops-worker", "observability")
-        if component in config["services"]
-    )
+    components, schemas = upgrade_plan(config["services"])
+    verify_existing(d.where, schemas)
     for key in components:
         if config["services"][key]["image"] != records[key]["image"]:
             raise RuntimeError("Compose and image lock disagree. No changes made.")
@@ -74,9 +105,7 @@ def upgrade(port):
     if (d.file.read_bytes(), d.lock.read_bytes()) != (old_config, old_lock):
         raise RuntimeError("Concurrent deployment detected. No changes made.")
 
-    from bootstrap import Bootstrap
-    d.bootstrap = Bootstrap(d.where, ["platform"])
-    d.migrate("platform")
+    d.migrate_existing(schemas)
 
     def apply():
         d.compose(

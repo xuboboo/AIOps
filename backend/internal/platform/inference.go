@@ -43,6 +43,25 @@ func modelURL(raw string) (string, bool) {
 	}
 	return u.String(), true
 }
+
+// The business-data policy is independent of whether a credential can
+// reach a provider. Remote tests replace user content with a fixed prompt.
+func localInference(raw string) bool {
+	endpoint, ok := modelURL(raw)
+	if !ok {
+		return false
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Path != "/v1/chat/completions" {
+		return false
+	}
+	switch u.Host {
+	case "aiops-inference:8000", "host.docker.internal:8000", "host.docker.internal:11434":
+		return true
+	}
+	return false
+}
+
 func modelClient(seconds int) *http.Client {
 	tr := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
@@ -55,7 +74,11 @@ func modelClient(seconds int) *http.Client {
 		}
 		for _, ip := range ips {
 			ip = ip.Unmap()
-			if !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsPrivate() && host != "host.docker.internal" && host != "aiops-inference" || host == "aiops-inference" && (!ip.IsPrivate() || port != "8000") || strings.HasPrefix(ip.String(), "0.") {
+			local := host == "aiops-inference" || host == "host.docker.internal"
+			if !ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsPrivate() != local || strings.HasPrefix(ip.String(), "0.") {
+				continue
+			}
+			if local && port != "8000" && !(host == "host.docker.internal" && port == "11434") {
 				continue
 			}
 			if ip.Is4() && ip.As4()[0] == 100 && ip.As4()[1]&192 == 64 {
@@ -113,7 +136,11 @@ func infer(ctx context.Context, client *http.Client, p profile, prompt string) (
 }
 func (s *Server) inferenceRoutes() {
 	s.api("GET", "inference", adminRequired, "inference.list", func(c *C) any {
-		return c.Rows("SELECT name,provider,endpoint,model,timeout_seconds,max_tokens,selected,octet_length(secret)>0 AS secured FROM inference_profiles WHERE owner_id=$1 ORDER BY selected DESC,name", c.Subject)
+		rows := c.Rows("SELECT name,provider,endpoint,model,timeout_seconds,max_tokens,selected,octet_length(secret)>0 AS secured FROM inference_profiles WHERE owner_id=$1 ORDER BY selected DESC,name", c.Subject)
+		for _, row := range rows {
+			row["business_allowed"] = localInference(row["endpoint"].(string))
+		}
+		return rows
 	})
 	s.api("POST", "inference", adminRequired, "inference.save", func(c *C) any {
 		var p profile
@@ -154,6 +181,9 @@ func (s *Server) inferenceRoutes() {
 		var p profile
 		var secret []byte
 		Must(c.Row(`SELECT name,endpoint,model,secret,timeout_seconds,max_tokens FROM inference_profiles WHERE owner_id=$1 AND name=$2`, c.Subject, v.Name).Scan(&p.Name, &p.Endpoint, &p.Model, &secret, &p.Timeout, &p.Tokens))
+		if v.Mode != "test" && !localInference(p.Endpoint) {
+			return M{"reason": "policy"}
+		}
 		if len(secret) > 0 {
 			p.Key = string(s.open(c.Subject+"/"+p.Name, secret))
 		}

@@ -29,7 +29,7 @@ def prepare_prom():
             src=archive.extractfile(f'prometheus-{VERSION}.linux-amd64/prometheus')
             shutil.copyfileobj(src,f)
         BINARY.chmod(0o755)
-    run('go','build','-o',ENCODER,'./tests/promwrite')
+    run('go','build','-trimpath','-buildvcs=false','-o',ENCODER,'./tests/promwrite')
 
 
 def start_prom(a,g):

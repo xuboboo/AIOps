@@ -6,6 +6,8 @@
 
 本轮在 Windows、PowerShell、Docker Desktop 的 Linux/amd64 引擎、Go 1.27.5、Node.js 26、npm 11、Python 3.12 和 Git 上验证。需要可用的 Docker Compose v2、BuildKit 和本地 443 端口。初次构建需要下载 Go 模块、Linux 镜像和前端依赖。Go 1.27.4 可在允许下载时按 `go.mod` 自动选择 1.27.5。
 
+构建脚本从 PATH 查找 Go，依据仓库根目录的 `go.mod` 选择工具链，沿用当前用户的 GOPATH。自定义安装请将 Go 的 bin 目录加入当前终端 PATH。可先用 `Get-Command go, npm, docker, git, python` 确认，避免依赖原开发机的盘符。
+
 在仓库根目录执行以下 PowerShell 命令。已存在虚拟环境时跳过创建。
 
 ```powershell

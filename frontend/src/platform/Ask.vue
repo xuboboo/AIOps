@@ -5,7 +5,7 @@ const props=defineProps<{context:string,mode:string,local?:string}>()
 const name=ref(''),list=ref<Row[]>([]),question=ref(props.mode==='analysis'?'请根据这些证据说明可能原因和下一步核查建议。':''),answer=ref(''),busy=ref(false),fallback=ref(false)
 let seq=0
 watch([()=>props.context,name,question],()=>{seq++;answer.value='';fallback.value=false})
-onMounted(()=>safe(async()=>{list.value=await api('inference');name.value=list.value.find(r=>r.selected)?.name||''}))
+onMounted(()=>safe(async()=>{list.value=(await api('inference')).filter((r:Row)=>r.business_allowed);name.value=list.value.find(r=>r.selected)?.name||''}))
 async function ask(){
  const id=++seq
  busy.value=true;answer.value='';fallback.value=false
@@ -26,9 +26,9 @@ async function ask(){
 <p style="white-space:pre-wrap">{{context}}</p>
 <button :disabled="busy||!name||!question||!context" @click="ask">{{busy?'正在推理…':'确认发送并推理'}}</button>
 <p v-if="answer" style="white-space:pre-wrap">模型建议（请核实）　{{answer}}</p>
-<p class="warning" v-if="fallback">模型不可用或内容被过滤，已回退到{{mode==='analysis'?'本地规则分析':'本地文档检索'}}。</p>
+<p class="warning" v-if="fallback">模型不可用、外发受限或内容被过滤，已回退到{{mode==='analysis'?'本地规则分析':'本地文档检索'}}。</p>
 </div>
-<router-link v-else to="/connections">前往连接管理添加模型</router-link>
+<router-link v-else to="/connections">业务资料仅允许本地推理。前往连接管理添加本地模型</router-link>
 <div v-if="fallback||!list.length" class="stack mt">
 <strong>{{mode==='analysis'?'本地规则结论':'本地检索片段'}}</strong>
 <p style="white-space:pre-wrap">{{local||context}}</p>

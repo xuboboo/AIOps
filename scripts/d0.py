@@ -3,12 +3,10 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
-import time
 
 import bcrypt
 from bootstrap import Bootstrap, private
@@ -42,10 +40,12 @@ def sha(data):
 
 def go_environment():
     env = os.environ.copy()
-    if not shutil.which('go') and Path('D:/go-toolchain/go/bin/go.exe').exists():
-        env['PATH'] = 'D:/go-toolchain/go/bin' + os.pathsep + env['PATH']
-        env['GOPATH'] = 'D:/go-toolchain/gopath'
-    env.update(GOTOOLCHAIN='go1.27.5', GOOS='linux', GOARCH='amd64', CGO_ENABLED='0', GOMAXPROCS='4',
+    if not shutil.which('go'):
+        raise RuntimeError("Go is required for builds. Add its bin directory to PATH.")
+    version = re.search(r'(?m)^go ([0-9]+\.[0-9]+\.[0-9]+)$', (ROOT / 'go.mod').read_text(encoding='utf-8'))
+    if not version:
+        raise RuntimeError("go.mod must specify the Go toolchain version")
+    env.update(GOTOOLCHAIN='go'+version.group(1), GOOS='linux', GOARCH='amd64', CGO_ENABLED='0', GOMAXPROCS='4',
                GOCACHE=str(LOCAL / 'go-cache'))
     return env
 
@@ -165,8 +165,18 @@ class Deployment:
                             stdin=text.encode('utf-8'), quiet=True)
 
     def migrate(self, name):
-        statements = [self.bootstrap.roles(name), f"""
-        BEGIN; SET LOCAL ROLE {name}_migration; SET LOCAL search_path={name};
+        self.sql(self.bootstrap.roles(name) + "\nBEGIN;\n" + self.migration_sql(name) + "\nCOMMIT;")
+
+    def migrate_existing(self, schemas):
+        # No Bootstrap on upgrade. A failure in any schema aborts all pending changes.
+        blocks = [self.migration_sql(name) for name in schemas]
+        self.sql("\n".join(["BEGIN;", "SET LOCAL lock_timeout='15s';", *blocks, "COMMIT;"]))
+
+    def migration_sql(self, name):
+        if not re.fullmatch(r'[a-z][a-z0-9_]*', name):
+            raise ValueError("Invalid schema")
+        statements = [f"""
+        SET LOCAL ROLE {name}_migration; SET LOCAL search_path={name};
         LOCK TABLE migrations IN EXCLUSIVE MODE;
         """]
 
@@ -205,9 +215,9 @@ class Deployment:
         GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA {name} TO {name}_app;
         GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA {name} TO {name}_app;
         REVOKE INSERT,UPDATE,DELETE ON {name}.migrations FROM {name}_app;
-        SET search_path={name};{extra}
-        COMMIT;""")
-        self.sql("\n".join(statements))
+        SET LOCAL search_path={name};{extra}
+        """)
+        return "\n".join(statements)
 
     def seed(self, manifests):
         b = self.bootstrap

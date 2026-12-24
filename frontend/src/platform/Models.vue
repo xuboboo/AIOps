@@ -25,7 +25,7 @@ onMounted(load)
 <section class="card pad stack" style="margin-bottom:18px">
 <div class="block-head"><h2>我的推理模型</h2><button class="primary" @click="edit()">添加模型</button></div>
 <p class="muted">用于智能运维报告解读和知识搜索问答。测试将发送一条固定短消息，可能产生费用。外部服务需要启用部署出站网络。</p>
-<div class="row" v-for="r in rows" :key="r.name"><strong>{{r.name}}</strong><span class="tag" v-if="r.selected">默认</span>{{r.provider}} · {{r.model}} · {{r.timeout_seconds}} 秒 · {{r.max_tokens}} Tokens<span class="spacer"/><button :disabled="busy" @click="test(r.name)">测试连接与推理</button><button @click="edit(r)">编辑</button><button @click="drop(r.name)">删除</button></div>
+<div class="row" v-for="r in rows" :key="r.name"><strong>{{r.name}}</strong><span class="tag" v-if="r.selected">默认</span>{{r.business_allowed?"可用于本地分析":"仅固定文本测试"}} · {{r.provider}} · {{r.model}} · {{r.timeout_seconds}} 秒 · {{r.max_tokens}} Tokens<span class="spacer"/><button :disabled="busy" @click="test(r.name)">测试连接与推理</button><button @click="edit(r)">编辑</button><button @click="drop(r.name)">删除</button></div>
 <p class="notice" v-if="result">{{result}}</p>
 </section>
 <Modal v-if="form" title="配置推理模型" :busy="busy" @close="form=undefined" @submit="save">

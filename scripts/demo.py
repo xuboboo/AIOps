@@ -2,10 +2,7 @@
 
 import argparse
 import json
-import os
-from pathlib import Path
 import re
-import shutil
 import sys
 
 from d0 import Deployment, ROOT, run
@@ -49,9 +46,6 @@ def main():
         "action", choices=["up", "seed", "start", "stop", "refresh", "verify"]
     )
     command = parser.parse_args().action
-    if not shutil.which("go") and Path("D:/go-toolchain/go/bin/go.exe").is_file():
-        os.environ["PATH"] = "D:/go-toolchain/go/bin" + os.pathsep + os.environ["PATH"]
-        os.environ["GOPATH"] = "D:/go-toolchain/gopath"
     d = Deployment(PROJECT)
     if d.file.is_file():
         ensure_local(d)

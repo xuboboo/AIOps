@@ -47,3 +47,19 @@ func (t rewriteTarget) RoundTrip(r *http.Request) (*http.Response, error) {
 	r.URL.Host = t.host
 	return t.base.RoundTrip(r)
 }
+
+func TestBusinessInferenceDestinations(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"http://aiops-inference:8000/v1":          true,
+		"http://host.docker.internal:11434":       true,
+		"https://host.docker.internal:8000/v1/":   true,
+		"https://model.example/v1":                false,
+		"https://host.docker.internal.example/v1": false,
+		"https://aiops-inference":                 false,
+		"http://aiops-inference:8000/v1?x=1":      false,
+	} {
+		if localInference(raw) != want {
+			t.Error(raw)
+		}
+	}
+}
