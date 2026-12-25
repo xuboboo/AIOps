@@ -13,6 +13,7 @@ from client import (
     create_user,
     group,
     scope,
+    target,
     wait_for,
     Client,
 )
@@ -67,10 +68,11 @@ class EndPoint:
             "credentials",
             dict(name=label, kind="key", group=g, days=1, secret=self.secret),
         )
-        tid = uid()
-        trust = (STORE / "ca/tls.crt").read_text()
-        DEPLOY.sql(f"""INSERT INTO platform.connection_target(id,name,provider,host,port,health_path,credential_id,ca_pem)
-             VALUES('{tid}','{label}','model','{label}',8443,'/ready','{k["id"]}','{trust}')""")
+        # A model target is probed at the path it names and carries no operation.
+        tid = target(
+            a, provider="model", name=label, host=label, port=8443,
+            credential=k["id"], health_path="/ready",
+        )
         self.c = a.post(
             "connections", dict(name=label, category="model", target_id=tid)
         )["id"]

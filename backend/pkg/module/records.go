@@ -1,6 +1,7 @@
 package module
 
 import (
+	"bytes"
 	. "github.com/xuboboo/AIOps/backend/pkg/platformv1"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
 	"slices"
@@ -160,6 +161,45 @@ func (r *Request) track(v Record) {
 	r.Resource = v.ID
 	r.Kind = v.Kind
 }
+
+// changes counts what differs between two revisions of a record. Values are
+// never reported: the platform accepts unsigned counts only, so an audit row
+// shows the shape of a change without holding business data.
+func changes(before, after Record) M {
+	added, removed, updated := uint32(0), uint32(0), uint32(0)
+	if before.Name != after.Name {
+		updated++
+	}
+	if before.State != after.State {
+		updated++
+	}
+	if before.Group != after.Group {
+		updated++
+	}
+	for k, v := range after.Data {
+		if old, had := before.Data[k]; !had {
+			added++
+		} else if !bytes.Equal(JSON(old), JSON(v)) {
+			updated++
+		}
+	}
+	for k := range before.Data {
+		if _, had := after.Data[k]; !had {
+			removed++
+		}
+	}
+	out := M{}
+	if added > 0 {
+		out["added"] = added
+	}
+	if removed > 0 {
+		out["removed"] = removed
+	}
+	if updated > 0 {
+		out["updated"] = updated
+	}
+	return out
+}
 func (r *Request) Create(kind, name, group, key, state string, data M) Record {
 	r.CanCreate(kind, group)
 	v := Record{ID: NewID(), Kind: kind, Name: Text(name, 160), Group: group, State: state, Data: data}
@@ -172,15 +212,23 @@ func (r *Request) Create(kind, name, group, key, state string, data M) Record {
 	r.Platform("resources/prepare", ref, nil)
 	r.Platform("resources/confirm", ref, nil)
 	r.CheckRecord(v, "read")
+	fresh := v
+	fresh.Data = M{}
+	r.Diff = changes(fresh, v)
 	r.Status = 201
 	return v
 }
 func (r *Request) Save(v Record, expected int) Record {
 	Check(expected > 0 && expected == v.Revision, "版本已变更，请刷新后重试")
 	v.Name = Text(v.Name, 160)
+	// The previous revision is read under the row lock the update takes, so
+	// the audit counts describe exactly the change being committed.
+	var before Record
+	Must(r.Row("SELECT "+fields+" FROM records WHERE id=$1 AND group_id=$2 AND revision=$3 AND deleted_at IS NULL FOR UPDATE", v.ID, v.Group, v.Revision).Scan(scan(&before)...))
 	Must(r.Row(`UPDATE records SET name=$1,state=$2,data=$3,revision=revision+1,updated_at=clock_timestamp()
   WHERE id=$4 AND group_id=$5 AND revision=$6 AND deleted_at IS NULL RETURNING `+fields, v.Name, v.State, v.Data, v.ID, v.Group, v.Revision).Scan(scan(&v)...))
 	r.track(v)
+	r.Diff = changes(before, v)
 	return v
 }
 func (r *Request) Retire(v Record) {
@@ -193,6 +241,7 @@ func (r *Request) Transfer(v Record, target string) {
 	r.Exec("UPDATE records SET group_id=$1,updated_at=now(),revision=revision+1 WHERE id=$2", target, v.ID)
 	updated := r.Fetch(v.Kind, v.ID, true)
 	r.track(updated)
+	r.Diff = changes(v, updated)
 	r.Platform("resources/transfer", Resource{ID: v.ID, Type: v.Kind, Group: v.Group, Target: target}, nil)
 }
 func (r *Request) Key(terms ...string) string {

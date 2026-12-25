@@ -13,6 +13,8 @@ const filters=ref({request_id:'',q:'',module:'',result:''})
 const kinds:Record<string,string>={password:'密码',key:'API 密钥',token:'令牌',certificate:'证书',ssh:'SSH 私钥',access_key:'AccessKey'}
 const name=(id:string)=>auth.user?.groups.find(g=>g.id===id)?.name||short(id)
 const results:Record<string,string>={allowed:'成功',denied:'已拒绝',failed:'失败'}
+// Counts only: an audit row records the shape of a change, never its values.
+const diff=(d?:Row)=>!d||!Object.keys(d).length?'—':(['added','removed','updated'] as string[]).filter(k=>d[k]).map(k=>({added:'新增',removed:'移除',updated:'更新'} as Row)[k]+' '+d[k]).join(' · ')
 async function load(page=1){
  failure.value=!await safe(async()=>{
   if(tab.value==='audit')audits.value=await api('audit?'+query({...filters.value,page,page_size:15}))
@@ -49,8 +51,9 @@ onMounted(()=>load());watch(tab,()=>load())
   <button class="primary">查询</button><span class="spacer"/><button type="button" @click="exportAudit" :disabled="!audits?.items.length"><Download/>导出本页</button>
  </form>
  <div class="table-wrap" v-if="audits?.items?.length">
-  <table><thead><tr><th>发生时间</th><th>来源</th><th>操作</th><th>主体</th><th>结果</th><th>请求编号</th><th></th></tr></thead><tbody>
+  <table><thead><tr><th>发生时间</th><th>来源</th><th>操作</th><th>变更</th><th>主体</th><th>结果</th><th>请求编号</th><th></th></tr></thead><tbody>
    <tr v-for="a in audits.items" :key="a.event_id"><td>{{stamp(a.occurred_at)}}</td><td>{{a.module}}</td><td class="mono">{{a.action}}</td>
+   <td><small>{{diff(a.diff)}}</small></td>
    <td>{{auth.user?.id===a.actor?'本人':short(a.actor)}}</td><td><span class="tag" :class="a.result==='allowed'?'ok':'bad'">{{results[a.result]}}</span></td>
    <td><button class="link mono" @click="copy(a.request_id)" :title="a.request_id">{{short(a.request_id)}}…</button></td><td><button class="link" @click="show='审计详情';form=a">详情</button></td></tr>
   </tbody></table>

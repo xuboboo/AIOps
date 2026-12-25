@@ -1,12 +1,10 @@
 """Test both professional adapters across the real platform exchange."""
 
-from argparse import Namespace
 from pathlib import Path
 import subprocess
 import unittest
-from client import DEPLOY, STORE, admin, create_user, group, password, uid, wait_for
+from client import DEPLOY, STORE, admin, create_user, group, password, target, uid, wait_for
 from bootstrap import cert, private
-from monitor_target import prepare
 from test_asset import grant, allow_types, server, AS
 from test_observability import OBS
 
@@ -69,27 +67,20 @@ class Professional(unittest.TestCase):
                 "credentials",
                 dict(name=host, group=g, secret=secret, days=1, kind="key"),
             )
-            DEPLOY.sql(
-                prepare(
-                    Namespace(
-                        host=host,
-                        port=9443,
-                        name=host,
-                        provider=provider,
-                        ca=STORE / "ca/tls.crt",
-                        metrics_v1=legacy,
-                        public_key="pk-test",
-                        credential=k["id"],
-                        storage=uid(),
-                    )
-                )
+            # The Langfuse login is the project public key; v3 uses the v1 metrics path.
+            ident = target(
+                a,
+                provider=provider,
+                host=host,
+                name=host,
+                port=9443,
+                credential=k["id"],
+                login="pk-test" if provider == "langfuse" else "",
+                metrics_v1=legacy,
             )
-            target = DEPLOY.sql(
-                f"SELECT id FROM platform.connection_target WHERE name='{host}'"
-            ).strip()
             conn = a.post(
                 "connections",
-                dict(name=host, target_id=target, category="observability"),
+                dict(name=host, target_id=ident, category="observability"),
             )["id"]
             a.put(
                 f"connections/{conn}/references",

@@ -31,6 +31,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, key []byte) *Server {
 	s.internalRoutes()
 	s.credentialRoutes()
 	s.systemRoutes()
+	s.deliveryRoutes()
 	s.sshRoutes()
 	s.dispatchRoutes(ctx)
 	go s.sweep(ctx)

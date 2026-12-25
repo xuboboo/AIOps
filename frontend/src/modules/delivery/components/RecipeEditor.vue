@@ -13,7 +13,7 @@ function pick(){
 </script>
 <template>
 <section class="stack">
- <div class="block-head"><h3>构建步骤</h3><span class="muted">仅支持核准的 Go 单文件项目</span></div>
+ <div class="block-head"><h3>构建步骤</h3><span class="muted">当前仅接受单文件 Go 示例程序</span></div>
  <div class="fields">
   <label>运行环境<select v-model="r.mode" @change="r.node_id='';r.events=[]"><option value="container">容器构建</option><option value="native">指定节点原生构建</option></select></label>
   <label>构建节点<select v-model="r.node_id" :required="r.mode==='native'" @change="pick"><option v-if="r.mode==='container'" value="">由调度器匹配区域</option>
@@ -22,6 +22,7 @@ function pick(){
   <label>构建超时（秒）<input v-model.number="r.timeout_seconds" type="number" min="5" max="600" required></label>
   <label class="full">构建标记选项（逗号分隔，首项为默认值）<input v-model.lazy="parameters" required></label>
  </div>
+ <div class="notice">仓库根目录只允许一个 main.go（package main 加一条 println 语句，不超过 180 字节）和可选的 README.md，其他文件和外部依赖会被拒绝。构建记录只保留制品摘要和各步骤结果码，不保存编译日志；“测试”步骤只在产物中查找标记。</div>
  <div class="notice">Linux / amd64 · Go 1.26.12 · 独立临时目录 · 无共享缓存。镜像步骤须有 BuildKit 能力，原生任务仅限专用节点。</div>
  <div class="step-row" v-for="(s,i) in r.steps" :key="i">
   <b>{{Number(i)+1}}</b><span>{{steps[s.kind]}}</span>

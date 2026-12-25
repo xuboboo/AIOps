@@ -6,9 +6,58 @@ import (
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
 	"golang.org/x/crypto/ssh"
 	"net/netip"
+	"regexp"
 	"slices"
 	"time"
 )
+
+// attestationPolicies bind an issuing module to the only executor that may
+// open a connection with the certificate it issues.
+var attestationPolicies = map[string]struct{ Executor, Pool, Action string }{
+	"automation": {"ops-worker", "ops", "execute"},
+	"bastion":    {"session-gateway", "", "connect"},
+	"delivery":   {"release-runner", "release", "release"},
+}
+
+var hostKeyRE = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
+
+// attestedAddress accepts the private unicast addresses sshBindingFor trusts.
+func attestedAddress(s string) bool {
+	ip, err := netip.ParseAddr(s)
+	return err == nil && ip.Zone() == "" && ip.IsPrivate()
+}
+
+// attestExpiry bounds an attestation and never lets it outlive its CA.
+func attestExpiry(days int, credential time.Time) (time.Time, string) {
+	if days < 1 || days > 365 {
+		return time.Time{}, "有效期须在 1 到 365 天之间"
+	}
+	end := Now().AddDate(0, 0, days)
+	if credential.Before(end) {
+		end = credential
+	}
+	return end, ""
+}
+
+// sshAttest is recorded by the asset service for an administrator who
+// verified the host key out of band. The remote account must keep its forced
+// command; that property is not observable from here.
+type sshAttest struct {
+	Server     string `json:"server_id"`
+	Account    string `json:"account_id"`
+	Group      string `json:"group_id"`
+	Module     string
+	Credential string `json:"credential_id"`
+	Consumer   string `json:"reference_consumer"`
+	Principal  string
+	HostKey    string `json:"host_key"`
+	Username   string
+	Address    string
+	Port       int
+	Region     string
+	Days       int
+	Disable    bool
+}
 
 type sshBinding struct {
 	p.SSHEndpoint
@@ -107,5 +156,74 @@ func (s *Server) sshRoutes() {
 			audit(c, "allowed")
 			return M{"certificate": cert.Marshal(), "expires_at": end}
 		})
+	})
+	// Only the asset service, which owns server and account records, submits
+	// attestations. Every fact below is checked again against the platform
+	// registry, the service catalog and the vault rather than trusted.
+	s.internal("ssh/attest", serviceUser, "ssh.attest", func(c *C) any {
+		var v sshAttest
+		c.Bind(&v)
+		policy, known := attestationPolicies[v.Module]
+		Require(c.Peer == "asset" && known && IsID(v.Server) && IsID(v.Account) && IsID(v.Group), "主机证明参数无效")
+		c.Resource = v.Account
+		return c.TX(func() any {
+			for _, res := range [][2]string{{v.Server, "server"}, {v.Account, "account"}} {
+				Permit(c.Exists("SELECT 1 FROM resources WHERE id=$1 AND module='asset' AND service_id=$2 AND resource_type=$3 AND state='active' AND group_id=$4", res[0], c.Service, res[1], v.Group))
+			}
+			var issuer, executor string
+			Visible(c.Row("SELECT id FROM services WHERE name=$1 AND purpose='api'", v.Module).Scan(&issuer) == nil)
+			// Whoever may link an account in a group may vouch for its host.
+			Permit(validGroup(c, v.Group))
+			requireGroupAction(c, v.Group, "asset.account.create", "group", v.Group)
+			if v.Disable {
+				// Withdrawal stays possible for a stopped module and an expired CA.
+				Visible(c.Exec("UPDATE ssh_attestations SET enabled=false WHERE server_id=$1 AND account_id=$2 AND issuer=$3", v.Server, v.Account, issuer) > 0)
+				audit(c, "allowed")
+				return M{"enabled": false}
+			}
+			Permit(c.Exists("SELECT 1 FROM available_modules WHERE id=$1 AND enabled", v.Module))
+			Permit(c.Exists("SELECT 1 FROM services WHERE id=$1 AND enabled", issuer))
+			purpose := policy.Pool
+			if purpose == "" {
+				purpose = "session"
+			}
+			Visible(c.Row("SELECT id FROM services WHERE name=$1 AND enabled AND purpose=$2", policy.Executor, purpose).Scan(&executor) == nil)
+			// The account reference selects the signing CA. Its current version is
+			// bound, so a rotated CA has to be attested again before use.
+			var credential time.Time
+			Visible(c.Row("SELECT expires_at FROM credentials WHERE id=$1 AND kind='ssh' AND group_id=$2 AND revoked_at IS NULL AND expires_at>now() FOR SHARE", v.Credential, v.Group).Scan(&credential) == nil)
+			Permit(c.Exists("SELECT 1 FROM credential_references WHERE credential_id=$1 AND service_id=$2 AND consumer=$3", v.Credential, c.Service, v.Consumer))
+			credentialAccess(c, v.Credential, v.Group)
+			Require(attestedAddress(v.Address) && v.Port >= 1 && v.Port <= 65535 && safeName.MatchString(v.Region) && safeName.MatchString(v.Username) && v.Username != "root" && safeName.MatchString(v.Principal) && hostKeyRE.MatchString(v.HostKey), "主机证明无效，请核对地址、principal 与指纹")
+			expires, reason := attestExpiry(v.Days, credential)
+			Require(reason == "", reason)
+			Check(!c.Exists(`SELECT 1 FROM ssh_attestations WHERE (credential_id=$1 OR principal=$2) AND NOT (server_id=$3 AND account_id=$4 AND issuer=$5)`,
+				v.Credential, v.Principal, v.Server, v.Account, issuer), "该签名凭据或 principal 已绑定其他账号")
+			var generation int
+			Must(c.Row(`INSERT INTO ssh_attestations(server_id,account_id,issuer,executor,server_action,account_action,pool,address,port,region,host_key,username,principal,
+   credential_id,credential_version,reference_consumer,expires_at)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,(SELECT version FROM credentials WHERE id=$14),$15,$16)
+   ON CONFLICT(server_id,account_id,issuer) DO UPDATE SET executor=excluded.executor,server_action=excluded.server_action,account_action=excluded.account_action,
+   pool=excluded.pool,address=excluded.address,port=excluded.port,region=excluded.region,host_key=excluded.host_key,username=excluded.username,
+   principal=excluded.principal,credential_id=excluded.credential_id,credential_version=excluded.credential_version,reference_consumer=excluded.reference_consumer,
+   generation=ssh_attestations.generation+1,verified_at=clock_timestamp(),expires_at=excluded.expires_at,enabled=true
+   RETURNING generation`, v.Server, v.Account, issuer, executor, v.Module+".server."+policy.Action, v.Module+".account.use", policy.Pool,
+				v.Address, v.Port, v.Region, v.HostKey, v.Username, v.Principal, v.Credential, v.Consumer, expires).Scan(&generation))
+			audit(c, "allowed")
+			return M{"enabled": true, "expires_at": expires, "generation": generation}
+		})
+	})
+	s.internal("ssh/attestation", serviceUser, "ssh.attestation", func(c *C) any {
+		var v p.SSHQuery
+		c.Bind(&v)
+		Require(c.Peer == "asset" && IsID(v.Server) && IsID(v.Account) && IsID(v.Group), "主机证明参数无效")
+		c.Resource = v.Account
+		// Reading what was vouched for needs both read grants in the owning group.
+		joint(c, []p.Item{{Permission: "asset.server.read", Type: "server", ID: v.Server}, {Permission: "asset.account.read", Type: "account", ID: v.Account}}, v.Group)
+		return M{"items": c.Rows(`SELECT s.name module,x.enabled,x.verified_at,least(x.expires_at,k.expires_at) expires_at,x.generation,host(x.address) address,x.port,x.region,
+   x.host_key,x.username,x.principal,(k.version<>x.credential_version) credential_rotated,(NOT agent.enabled) executor_disabled,
+   (x.enabled AND x.expires_at>now() AND agent.enabled AND k.revoked_at IS NULL AND k.expires_at>now() AND k.version=x.credential_version) valid
+   FROM ssh_attestations x JOIN services s ON s.id=x.issuer JOIN services agent ON agent.id=x.executor JOIN credentials k ON k.id=x.credential_id
+   WHERE x.server_id=$1 AND x.account_id=$2 ORDER BY s.name`, v.Server, v.Account)}
 	})
 }

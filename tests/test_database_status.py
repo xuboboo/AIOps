@@ -1,7 +1,6 @@
 from client import DEPLOY
-from database_target import register
 import unittest
-from client import STORE, admin, create_user, group, password, uid
+from client import admin, create_user, group, password, target, uid
 
 
 class Status(unittest.TestCase):
@@ -25,18 +24,23 @@ class Status(unittest.TestCase):
             DEPLOY.sql,
             f"REVOKE CONNECT ON DATABASE postgres FROM {role}; DROP ROLE {role}",
         )
-        target = register(
-            DEPLOY,
+        # A database target carries no controlled HTTP operation.
+        ident = target(
+            a,
+            provider="postgres",
             name=role,
             host="postgres",
             port=5432,
-            database="postgres",
-            user=role,
+            login=role,
+            dbname="postgres",
             credential=k["id"],
-            ca=STORE / "ca/tls.crt",
         )
+        listed = {row["id"]: row for row in a.get("connection-targets")}
+        self.assertEqual([], listed[ident]["operations"])
+        self.assertEqual(role, listed[ident]["login"])
+        self.assertNotIn(secret, str(listed))
         conn = a.post(
-            "connections", dict(name=role, target_id=target, category="storage")
+            "connections", dict(name=role, target_id=ident, category="storage")
         )["id"]
         path = "connections/" + conn
         self.addCleanup(a.delete, path)

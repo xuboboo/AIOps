@@ -48,5 +48,6 @@ onMounted(()=>safe(async()=>{
  <div class="row"><label class="inline"><input type="checkbox" v-model="form.require_ticket">必须关联工单</label><label class="inline"><input type="checkbox" v-model="form.allow_parallel">允许并发</label><label class="inline"><input type="checkbox" v-model="form.recording">强制录像</label>
  <label v-if="form.recording">保留天数<input type="number" min="1" max="365" required v-model.number="form.retention_days"></label></div>
  <p class="notice">始终要求单级审批和操作审计。调整策略即撤销在途授权，现有会话也会断开。</p>
+ <p class="notice">当前仅支持标记为“隔离测试”的服务器：只读模式使用 viewer 账号，文件模式使用 exchange 账号，并需先在“资产与配置 → 账号关联”登记主机证明。会话只能执行健康、运行时长、磁盘三项检查，或列出、上传、下载 report-N.json，没有交互式终端；会话记录按操作生成回放，不是终端录像。</p>
 </div></Modal>
 </template>

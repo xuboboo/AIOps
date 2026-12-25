@@ -22,6 +22,9 @@ const kind=ref(keys[props.page]),q=ref(''),env=ref(''),filterKind=ref(''),state=
 const seq=ref<Row[]>([]),assets=ref<Row[]>([]),credentials=ref<Row[]>([]),environments=ref<Row[]>([]),builtin=ref<string[]>([]),counts=ref<Row>({})
 const form=ref<Row>({}),view=ref(''),history=ref<Row[]>([]),preview=ref<Row[]>([])
 const pageNo=ref(1),total=ref(0),failed=ref(false),busy=ref(false),loading=ref(false),detail=ref<Row>(),result=ref<Row>()
+const purposeLabels:Record<string,string>={observability:'监控',automation:'自动化运维',delivery:'持续交付',bastion:'人工访问'}
+const attestedModules=['automation','bastion','delivery']
+const attestation=ref<Row>(),attestForm=ref<Row>()
 const createKinds=computed(()=> (props.page==='inventory'?kinds:[keys[props.page]]).filter(k=>can('asset.'+k+'.create')))
 const groups=computed(()=>createGroups('asset.'+kind.value+'.create'))
 const name=(id:string)=>auth.user?.groups.find(g=>g.id===id)?.name||short(id)
@@ -29,7 +32,7 @@ const environment=(id:string)=>environments.value.find(e=>e.id===id)?.name||id
 const current=computed(()=>assets.value.filter(v=>!form.value.environment||v.data.environment===form.value.environment))
 const options=computed(()=>current.value.map(v=>({id:v.id,name:v.name,sub:kindLabels[v.kind]+' · '+v.data.address})))
 const permitted=(v:Row,action:string)=>can('asset.'+v.kind+'.'+action,v.id)
-const hasDetails=computed(()=>['详情','变更历史','导入结果'].includes(view.value))
+const hasDetails=computed(()=>['详情','变更历史','导入结果','主机证明'].includes(view.value))
 const sample='name,address,network,port,environment,subtype,region,tags\nweb-01,192.0.2.10,lab,22,测试,Linux,本地,web|linux\n'
 async function load(p=1){
  loading.value=true;pageNo.value=p
@@ -75,6 +78,7 @@ function payload(){
  }
 }
 async function save(){
+ if(view.value==='主机证明')return
  busy.value=true
  await safe(async()=>{
   if(view.value==='批量导入'){
@@ -95,6 +99,22 @@ async function drop(v:Row){
 function exportCsv(){safe(async()=>{const v=await api(root+'servers/export?'+query({q:q.value,environment:env.value,state:state.value}));saveFile('servers.csv','\ufeff'+v.csv,'text/csv;charset=utf-8')})}
 function showHistory(v:Row){safe(async()=>{history.value=await all(root+'resources/'+v.id+'/history');view.value='变更历史'})}
 function show(v:Row){detail.value=v;view.value='详情'}
+// A host attestation is read from the account; address, port and region come from the server record.
+async function attestations(v:Row){view.value='主机证明';detail.value=v;attestForm.value=undefined;attestation.value=undefined;await safe(async()=>{attestation.value=await api(root+'accounts/'+v.id+'/attestations')})}
+function recorded(module:string){const x=attestation.value?.items.find((i:Row)=>i.module===module);return {found:!!x,row:x,label:!x?'未登记':!x.enabled?'已停用':x.credential_rotated?'签名凭据已轮换，请重新登记':x.executor_disabled?'执行服务未启用':x.valid?'有效':'已过期'}}
+async function vouch(module:string,disable=false){
+ const id=detail.value?.id
+ if(!id)return
+ busy.value=true
+ await safe(async()=>{
+  const path=root+'accounts/'+id+'/attestations/'+module
+  if(disable)await remove(path)
+  else await post(path,{host_key:attestForm.value?.host_key,principal:attestForm.value?.principal,days:attestForm.value?.days})
+  attestForm.value=undefined
+  attestation.value=await api(root+'accounts/'+id+'/attestations')
+ },disable?'主机证明已停用':'主机证明已登记')
+ busy.value=false
+}
 function previewCollection(){safe(async()=>{const f=form.value;const res=await post(root+'collections/preview',{filter:f.mode==='dynamic'?f.filter:{},members:f.mode==='static'?f.members:[]});preview.value=res.items})}
 function upload(e:Event){const file=(e.target as HTMLInputElement).files?.[0];if(file)file.text().then(v=>form.value.csv=v)}
 onMounted(async()=>{await load();if(route.query.id&&props.page==='inventory')safe(async()=>show(await api(root+'resources/'+route.query.id)))})
@@ -132,6 +152,7 @@ onMounted(async()=>{await load();if(route.query.id&&props.page==='inventory')saf
  <td><button v-if="permitted(v,'update')&&!['accounts','environments'].includes(page)" class="link" @click="edit(v)">编辑</button>
  <button v-if="page==='inventory'" class="link" @click="showHistory(v)">历史</button>
  <button v-if="auth.user?.admin" class="link" @click="selectResource(v)">授权</button>
+ <button v-if="page==='accounts'" class="link" @click="attestations(v)">主机证明</button>
  <button v-if="permitted(v,'delete')" class="link red" @click="drop(v)">移除</button><button v-else-if="page!=='inventory'" class="link" @click="show(v)">详情</button></td></tr></tbody>
  </table></div>
  <Empty v-else :title="loading?'正在读取…':page==='environments'?'没有自定义环境':'暂无可见记录'"/>
@@ -153,6 +174,26 @@ onMounted(async()=>{await load();if(route.query.id&&props.page==='inventory')saf
   </template>
   <div v-else-if="detail.kind==='collection'" class="stack"><p>可见成员 {{detail.data.members.length}}</p><router-link v-for="id in detail.data.members" :key="id" :to="'/asset/inventory?id='+id">{{id}}</router-link></div>
   <div v-else class="fields"><p v-for="[k,v] in Object.entries(detail.data).filter(([,v])=>!!v)" :key="k" style="overflow-wrap:anywhere"><small>{{({address:'地址',environment:'环境',subtype:'类型',owner:'负责人',tags:'标签',region:'区域',network:'网络域',port:'端口',os:'系统',test:'隔离测试',note:'备注',resource_id:'关联资源',purposes:'用途',server_id:'服务器'} as Row)[k]||k}}</small>　{{Array.isArray(v)?v.join('、'):v}}</p></div>
+ </div>
+ <div v-else-if="view==='主机证明'&&detail" class="stack">
+  <div class="fields"><p>服务器　{{attestation?.server.name}}</p><p>管理地址　{{attestation?.server.address}}:{{attestation?.server.port}} · {{attestation?.server.region||'未设置区域'}}</p></div>
+  <p class="warning" v-if="attestation&&!attestation.eligible">{{attestation.reason}}</p>
+  <p class="notice">只登记你在目标机上核对过的 ED25519 主机公钥指纹（<span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</span>）。该账号在目标机上必须保持强制命令限制，平台无法远程核实这一点。</p>
+  <div class="table-wrap" v-if="attestation"><table><thead><tr><th>用途</th><th>状态</th><th>主体 / 指纹</th><th>操作</th></tr></thead><tbody>
+   <tr v-for="m in attestedModules.filter(x=>detail?.data.purposes.includes(x))" :key="m">
+    <td>{{purposeLabels[m]}}</td>
+    <td><span class="tag" :class="{ok:recorded(m).row?.valid}">{{recorded(m).label}}</span><small v-if="recorded(m).found">有效至 {{stamp(recorded(m).row.expires_at)}}</small></td>
+    <td><small>{{recorded(m).row?.principal||'—'}}</small><small class="mono">{{recorded(m).row?.host_key||'—'}}</small></td>
+    <td><template v-if="can('asset.account.create',detail.group_id)&&attestation?.eligible">
+     <button class="link" @click="attestForm={module:m,host_key:'',principal:recorded(m).row?.principal||'',days:30}">{{recorded(m).found?'续期':'登记'}}</button>
+     <button v-if="recorded(m).found&&recorded(m).row?.enabled" class="link red" :disabled="busy" @click="vouch(m,true)">停用</button></template><small v-else>需要该组的账号新建权限</small></td></tr>
+  </tbody></table></div>
+  <div class="fields full" v-if="attestForm">
+   <label class="full">主机公钥指纹<input v-model.trim="attestForm.host_key" maxlength="100" placeholder="SHA256:…"></label>
+   <label>证书主体<input v-model.trim="attestForm.principal" maxlength="96" placeholder="目标机上该账号的 principal"></label>
+   <label>有效期（天，不超过签名凭据）<input type="number" min="1" max="365" v-model.number="attestForm.days"></label>
+   <div class="full"><button type="button" class="primary" :disabled="busy||attestForm.host_key.length<50||!attestForm.principal" @click="vouch(attestForm.module)">确认已核对并登记</button></div>
+  </div>
  </div>
  <div v-else class="fields">
   <label v-if="page==='inventory'">类型<select v-model="kind" :disabled="!!form.id" @change="switchKind"><option v-for="k in form.id?[kind]:createKinds" :key="k" :value="k">{{kindLabels[k]}}</option></select></label>

@@ -204,9 +204,14 @@ class Deployment:
             """)
         extra = ""
         if name == 'platform':
+            # Catalog, workload secrets and dispatch routes stay deployment-owned.
+            # Connection targets and SSH attestations are registered from the admin
+            # console through fixed provider and attestation handlers; rows are
+            # disabled, never deleted, by the application role.
             extra = """
-            REVOKE INSERT,UPDATE,DELETE ON module_catalog,active_module_catalog,connection_target,connection_operations,workload_secrets,dispatch_routes,ssh_attestations FROM platform_app;
-            REVOKE DELETE ON platform_business_audit,platform_settings,session_policy FROM platform_app;
+            REVOKE INSERT,UPDATE,DELETE ON module_catalog,active_module_catalog,workload_secrets,dispatch_routes FROM platform_app;
+            REVOKE DELETE ON connection_target,connection_operations,ssh_attestations FROM platform_app;
+            REVOKE DELETE ON platform_business_audit,platform_settings,session_policy,module_delivery FROM platform_app;
             REVOKE UPDATE ON platform_business_audit,platform_settings,session_policy FROM platform_app;
             GRANT UPDATE(event_id) ON platform_business_audit TO platform_app;
             """

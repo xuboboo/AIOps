@@ -2,21 +2,23 @@
 
 ## T02-12、T02-14、T09-14 专业监控
 
-部署管理员应先确认数据隔离和使用许可。每个后端需要独立存储标识、只读凭据、已批准的 HTTPS 地址和可校验的服务证书。平台容器需要通过受控网络解析并连接该地址。默认隔离部署没有公网出口。原生 UI、原始日志和 Prompt 明细仍不开放。
+部署管理员应先确认数据隔离和使用许可。每个后端需要只读凭据、已批准的 HTTPS 地址和可校验的服务证书。平台容器需要通过受控网络解析并连接该地址。默认隔离部署没有公网出口。原生 UI、原始日志和 Prompt 明细仍不开放。
 
 1. 在平台中登记本组 API 凭据。SigNoz 使用 API Key，Langfuse 使用项目 Secret Key。记录凭据 ID。不要把密钥放进命令行。
-2. 在部署目录执行下方命令。将占位参数替换为已批准的数据。存储 UUID 应由运维方分配并在同一存储上保持一致。脚本安装目标及固定请求路径，重复名称或存储 ID 会拒绝写入。
+2. 在「连接管理 → 登记目标」选择 SigNoz 或 Langfuse，填写 DNS 名称、端口、凭据和公开的 CA 证书；Langfuse 的登录名填项目公钥，自托管 v3 勾选使用 `/api/public/metrics`。请求路径由平台按类型固定，不能自定义。主机名须为 DNS 名称，平台按该名称和 CA 校验证书。也可以在部署目录执行下方命令，效果相同。
 3. 在连接管理选择目标，新建可观测服务连接，测试并关联 `observability/<组 ID>`。为使用者授予对应组的连接使用、实例创建、监控创建与目标读取权限。
 4. 从可观测性 → 监控管理登记实例，进入基础设施绑定已授权资产。对监控对象授予读取权限。使用以下标识配置采集。撤销目标读取后应无法再查询。
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/monitor_target.py signoz --deployment-port 443 --name ops-signoz --host signoz.example.org --ca ca.pem --credential <凭据UUID> --storage <存储UUID>
-.\.venv\Scripts\python.exe scripts/monitor_target.py langfuse --deployment-port 443 --name ops-langfuse --host langfuse.example.org --ca ca.pem --credential <凭据UUID> --public-key <项目公钥> --storage <存储UUID>
+.\.venv\Scripts\python.exe scripts/monitor_target.py signoz --deployment-port 443 --name ops-signoz --host signoz.example.org --ca ca.pem --credential <凭据UUID>
+.\.venv\Scripts\python.exe scripts/monitor_target.py langfuse --deployment-port 443 --name ops-langfuse --host langfuse.example.org --ca ca.pem --credential <凭据UUID> --public-key <项目公钥>
 ```
+
+命令行以部署目录中的初始管理员账号调用同一接口。重名目标会被拒绝。同一后端的服务证书只能被一个监控实例认领。
 
 SigNoz 目标需提供 `/api/v1/health` 和 [v5 查询接口](https://signoz.io/docs/metrics-management/query-range-api/)。采集侧为信号设置 `aiops_target_id` 和 `aiops_monitor_id` 两个属性，填写完整资产和监控 ID。指标名称与 `backend/internal/observability/write.go` 对应。趋势页的日志量及链路跨度数量按时间桶统计，不返回原始记录。混合标签和越权数据将被拒绝。采样桶最小 60 秒。
 
-Langfuse 目标需提供 `/api/public/health` 和 [Metrics API](https://langfuse.com/docs/metrics/features/metrics-api)。默认走 `/api/public/v2/metrics`，自托管 v3 可在安装目标时增加 `--metrics-v1` 指向 `/api/public/metrics`。调用与费用页面显示埋点所需的观测名称 `aiops-<监控UUID>`。对需要计数的模型生成记录设置这个名称。每条匹配观测计一次，统计最近一小时的输入输出 Token、调用数和已上报费用。无数据时不会估算。请在单个项目内隔离数据来源，避免非授权采集器写入相同标签。
+Langfuse 目标需提供 `/api/public/health` 和 [Metrics API](https://langfuse.com/docs/metrics/features/metrics-api)。默认走 `/api/public/v2/metrics`，自托管 v3 在登记目标时选择 v3 指标，指向 `/api/public/metrics`。调用与费用页面显示埋点所需的观测名称 `aiops-<监控UUID>`。对需要计数的模型生成记录设置这个名称。每条匹配观测计一次，统计最近一小时的输入输出 Token、调用数和已上报费用。无数据时不会估算。请在单个项目内隔离数据来源，避免非授权采集器写入相同标签。
 
 本轮使用固定响应的独立 TLS 服务验证两种协议、权限与撤权。没有完成真实产品部署、许可、各版本兼容性、深链和租户隔离的专项验收。
 

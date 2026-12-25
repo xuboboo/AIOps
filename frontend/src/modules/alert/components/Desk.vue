@@ -264,6 +264,7 @@ onMounted(async()=>{await load();await detail()})
    <label>恢复阈值<input type="number" step="any" v-model.number="form.recovery"></label>
    <label>级别<select v-model="form.severity"><option v-for="(v,k) in levels" :key="k" :value="k">{{v}}</option></select></label>
    <label>稳定维度名称（可选）<input v-model="form.dimension" placeholder="例如 mountpoint"></label>
+   <p class="notice full">平台只接收来源端判定后推送的告警。阈值、持续秒数和恢复阈值用于展示与事件关联，平台不会据此自行计算或触发告警。</p>
   </template>
   <label v-else>状态<select v-model="form.state"><option value="active">启用</option><option value="disabled">停用</option></select></label>
   <label>未确认升级时间（分钟，0 关闭）<input type="number" min="0" max="1440" v-model.number="form.escalation_minutes"></label>

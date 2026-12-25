@@ -28,6 +28,7 @@ type Request struct {
 	S        *Server
 	Identity platformv1.Identity
 	Replay   string
+	Diff     M // counts of the fields a successful write changed
 }
 type Endpoint func(*Request) any
 
@@ -39,6 +40,7 @@ func Run(name string, configure func(*Server)) {
 	defer pool.Close()
 	s := &Server{Name: name, Pool: pool, Mux: http.NewServeMux(), Config: Watch(ctx, pool, name), Client: Client(), ctx: ctx}
 	configure(s)
+	go s.deliveryReports(ctx)
 	s.Config.Probes(s.Mux, func(ctx context.Context) bool {
 		req, err := http.NewRequestWithContext(ctx, "GET", "https://platform:8443/internal/platform/v1/service-identities/"+name, nil)
 		if err != nil {
@@ -154,9 +156,18 @@ func (r *Request) queueAudit(result string) {
 		id = "collection"
 	}
 	if strings.Contains(r.Action, ".") && r.Kind != "" {
-		payload := M{"action": r.Action, "resource": M{"type": r.Kind, "id": id}, "result": result, "receipt": r.Identity.Receipt, "diff": M{}}
+		payload := M{"action": r.Action, "resource": M{"type": r.Kind, "id": id}, "result": result, "receipt": r.Identity.Receipt, "diff": auditDiff(r, result)}
 		r.Emit("audit", r.Action, id, payload)
 	}
+}
+
+// auditDiff reports what a successful write changed. A denied or failed
+// request rolled back, so it never claims a change.
+func auditDiff(r *Request, result string) M {
+	if result == "allowed" && r.Diff != nil {
+		return r.Diff
+	}
+	return M{}
 }
 func (r *Request) Emit(dest, action, id string, data M) string {
 	event := NewID()
@@ -196,11 +207,17 @@ func (s *Server) deliver(cfg Runtime) bool {
 		ev := events[0]
 		id := ev["event_id"].(string)
 		r.ID = ev["request_id"].(string)
-		sent := false
+		sent, failure := false, ""
 		func() {
 			defer func() {
-				if recover() != nil {
+				if v := recover(); v != nil {
 					sent = false
+					// Keep a sanitized code only. Event data and remote
+					// response bodies are never written to the outbox.
+					failure = ProblemFor(v).Code
+					if len(failure) > 96 {
+						failure = failure[:96]
+					}
 				}
 			}()
 			if ev["destination"] == "audit" {
@@ -218,7 +235,7 @@ func (s *Server) deliver(cfg Runtime) bool {
 			r.Exec("UPDATE outbox SET sent_at=now() WHERE event_id=$1", id)
 		} else {
 			r.Exec(`UPDATE outbox SET attempts=attempts+1,next_attempt=now()+make_interval(secs=>least(power(2,attempts),300)),
-    dead_at=CASE WHEN attempts+1>=$2 THEN now() END WHERE event_id=$1`, id, cfg.Retries)
+    last_error=$3,dead_at=CASE WHEN attempts+1>=$2 THEN now() END WHERE event_id=$1`, id, cfg.Retries, failure)
 		}
 		return true
 	}).(bool)

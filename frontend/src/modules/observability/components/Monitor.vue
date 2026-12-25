@@ -197,7 +197,7 @@ onMounted(async()=>{
   <label>归属组<select v-model="form.group_id" @change="channels"><option v-for="g in groups" :key="g.id" :value="g.id">{{g.name}}</option></select></label>
   <label>已经测试的连接<select required v-model="form.connection_id"><option value="">选择连接</option><option v-for="v in connections" :key="v.id" :value="v.id">{{v.name}} · {{providers[v.provider]}}</option></select></label>
   <label v-if="dialog==='probe'">环境<input required v-model="form.environment"></label>
-  <p class="notice">只显示本组有权使用、已登记模块引用且连通性测试通过的目标。</p>
+  <p class="notice">只显示本组有权使用、已登记模块引用且连通性测试通过的目标。探测只在手动点击时执行，平台不定时运行。</p>
  </div>
  <label v-else-if="dialog==='state'">状态<select v-model="form.state"><option value="active">启用</option><option value="disabled">停用</option><option value="excluded">不需要监控</option></select></label>
  <div class="stack" v-else-if="dialog==='check'"><h2>HTTPS {{form.http_status}}</h2><p>首字节 {{form.ttfb_ms}} ms · 总耗时 {{form.elapsed_ms}} ms</p>

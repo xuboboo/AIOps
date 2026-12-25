@@ -107,10 +107,7 @@ func (s *Server) probeWithStatus(c *C, t target, size bool, status M) (bool, int
 	return res.StatusCode >= 200 && res.StatusCode < 300, 0
 }
 func (s *Server) connectionRoutes() {
-	s.api("GET", "connection-targets", adminRequired, "connection.targets", func(c *C) any {
-		return c.Rows(`SELECT t.id,t.name,t.provider,t.enabled,t.credential_id FROM connection_target t
-   JOIN credentials k ON k.id=t.credential_id JOIN access_member a ON a.group_id=k.group_id WHERE a.user_id=$1 ORDER BY t.name`, c.Subject)
-	})
+	s.targetRoutes()
 	s.api("GET", "connections", adminRequired, "connection.read", func(c *C) any {
 		return c.Rows(`SELECT co.id,co.name,co.target_id,t.name target_name,t.provider,co.category,co.enabled,co.description,
    co.tested_at,CASE WHEN co.tested_version=k.version AND k.revoked_at IS NULL AND k.expires_at>now() AND t.enabled AND co.enabled THEN co.healthy END AS healthy,

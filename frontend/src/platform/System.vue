@@ -7,8 +7,8 @@ import {Database,RefreshCw,Network,Boxes,Plus,ArrowRight,KeyRound} from '@lucide
 import PageHeader from '../components/platform/PageHeader.vue'
 import Empty from '../components/platform/Empty.vue'
 import Modal from '../components/platform/Modal.vue'
-import {auth,api,safe,post,put,sync,stamp,type Row} from '../api/platformV1'
-const status=ref<Row>(),catalog=ref<Row>(),nodes=ref<Row[]>([]),tab=ref('modules'),busy=ref(false),error=ref(false),form=ref<Row>()
+import {auth,api,safe,post,put,sync,stamp,notify,type Row} from '../api/platformV1'
+const status=ref<Row>(),catalog=ref<Row>(),nodes=ref<Row[]>([]),delivery=ref<Row[]>([]),tab=ref('modules'),busy=ref(false),error=ref(false),form=ref<Row>()
 const route=useRoute(),router=useRouter(),target=ref('')
 const modules=computed<Row[]>(()=> (catalog.value?.catalog.manifest||[]).map((m:Row)=>({...m,...status.value?.modules.find((s:Row)=>s.id===m.id)})).filter((m:Row)=>m.state).sort((a:Row,b:Row)=>a.order-b.order))
 const pending=computed(()=>modules.value.filter(m=>m.state==='ready'&&!landing(m.id)&&starter(m).length))
@@ -24,9 +24,21 @@ const states:Record<string,string>={ready:'就绪',disabled:'已停用',unavaila
 const pools:Record<string,string>={ops:'运维',build:'构建',release:'发布'}
 async function load(){
  busy.value=true
- error.value=!await safe(async()=>{[status.value,catalog.value,nodes.value]=await Promise.all(['status','module-catalog','nodes'].map(p=>api(p)))})
+ error.value=!await safe(async()=>{
+  const [s,c,n,d]=await Promise.all([api<Row>('status'),api<Row>('module-catalog'),api<Row[]>('nodes'),api<Row>('delivery')])
+  status.value=s;catalog.value=c;nodes.value=n;delivery.value=d.modules||[]
+ })
  busy.value=false
 }
+// Each module keeps its own outbox and reports its queue to the platform. An
+// event that could not be handed over stays there; only an administrator can
+// ask the module to put it back into the queue.
+async function loadDelivery(){await safe(async()=>{delivery.value=(await api<Row>('delivery')).modules||[]})}
+function retry(m:Row){
+ if(!confirm('将「'+(m.label||m.id)+'」的 '+m.dead+' 条死信重新排队？内容不被接受的事件会再次进入死信。'))return
+ safe(async()=>{await post('delivery/'+m.id+'/retry');notify('已请求重投，模块会在下一次上报时执行');setTimeout(loadDelivery,6000)})
+}
+const waited=(seconds?:number|null)=>seconds==null?'—':seconds<120?Math.round(seconds)+' 秒前':seconds<7200?Math.round(seconds/60)+' 分钟前':Math.round(seconds/3600)+' 小时前'
 function toggle(row:Row,isNode=false){
  const impact=isNode?'停用节点后不再领取新任务。':'停用即关闭模块入口和服务授权，进行中的任务可能需要人工核验。'
  if(!row.enabled||confirm(impact+'是否继续？'))safe(async()=>{await put((isNode?'nodes/':'modules/')+row.id,{enabled:!row.enabled});await sync();await load()})
@@ -55,7 +67,7 @@ onMounted(async()=>{await load();fromLink()})
   <div class="card pad"><h3 class="inline"><Boxes/>模块目录</h3><h1 class="mt">v{{catalog.catalog.version}}</h1><p class="muted">上次发布 {{stamp(catalog.catalog.installed_at)}}</p></div>
   <div class="card pad"><h3 class="inline"><Network/>执行节点</h3><h1 class="mt">{{nodes.filter(n=>n.online&&n.enabled).length}} <small>/ {{nodes.length}}</small></h1><p class="muted">在线且已启用</p></div>
  </div>
- <nav class="tabs mt"><button v-for="t in [['modules','模块管理'],['nodes','执行节点']]" :key="t[0]" :class="{active:tab===t[0]}" @click="tab=t[0]">{{t[1]}}</button></nav>
+ <nav class="tabs mt"><button v-for="t in [['modules','模块管理'],['nodes','执行节点'],['delivery','投递状态']]" :key="t[0]" :class="{active:tab===t[0]}" @click="tab=t[0]">{{t[1]}}</button></nav>
  <section class="card" v-if="tab==='modules'">
   <header class="block-head" v-if="modules.length"><div><h2>业务模块</h2><p class="muted">{{modules.filter(m=>landing(m.id)).length}} / {{modules.length}} 个模块已向你开放{{pending.length?'。服务就绪后，还需要为所在组开通业务入口。':'。点击模块名称进入业务页面。'}}</p></div>
    <router-link class="btn" to="/org/roles?tab=grants">管理组授权</router-link></header>
@@ -73,13 +85,24 @@ onMounted(async()=>{await load();fromLink()})
     <td><button class="link" @click="toggle(m)">{{m.enabled?'停用':'启用'}}</button></td></tr></tbody></table></div>
   <Empty v-else title="尚未安装业务模块"/>
  </section>
- <section class="card" v-else>
+ <section class="card" v-else-if="tab==='nodes'">
   <header class="block-head"><h2>执行节点</h2><button class="primary" @click="form={pool:'ops',capacity:1,region:'local'}"><Plus/>登记节点</button></header>
   <div class="table-wrap" v-if="nodes.length"><table><thead><tr><th>节点</th><th>用途</th><th>区域</th><th>能力</th><th>任务 / 并发</th><th>最近心跳</th><th>操作</th></tr></thead>
   <tbody><tr v-for="n in nodes" :key="n.id"><td><button class="link" @click="inspect(n)">{{n.name}}</button><small>{{n.os}} {{n.arch}} · {{n.version}}</small></td><td>{{pools[n.pool]}}</td><td>{{n.region}}</td><td>{{n.capabilities.join('、')}}</td>
    <td>{{n.running}} / {{n.capacity}}</td><td>{{stamp(n.heartbeat)}} <span v-if="!n.online" class="tag warn">离线</span></td>
    <td><button v-if="!n.enabled" class="link" @click="edit(n)">调整</button><button class="link" @click="toggle(n,true)">{{n.enabled?'停用':'启用'}}</button></td></tr></tbody></table></div>
   <Empty v-else hint="请先为专用执行角色部署服务身份。"/>
+ </section>
+ <section class="card" v-else-if="tab==='delivery'">
+  <header class="block-head"><div><h2>审计与事件投递</h2><p class="muted">各模块每 5 秒上报一次本地队列，操作审计经该队列转交平台。重试若干次后仍未送达的事件成为死信并保留在模块的队列里，不会静默丢失。</p></div><button @click="loadDelivery"><RefreshCw/>刷新</button></header>
+  <div class="table-wrap" v-if="delivery.length"><table><thead><tr><th>模块</th><th>上报</th><th>待投递</th><th>最早等待</th><th>死信</th><th>失败的通知</th><th>最近死信</th><th>操作</th></tr></thead>
+   <tbody><tr v-for="m in delivery" :key="m.id"><td>{{m.label||m.id}}<small>{{m.id}}</small></td>
+    <td><span class="tag" :class="{ok:m.state==='ready',bad:m.state!=='ready'}">{{m.state==='ready'?'正常':'30 秒内未上报'}}</span><small v-if="m.reported_at">{{stamp(m.reported_at)}}</small></td>
+    <td>{{m.pending??'—'}}</td><td>{{waited(m.oldest_seconds)}}</td>
+    <td><span class="tag" :class="{bad:m.dead>0}">{{m.dead??'—'}}</span></td><td>{{m.failed_notices??'—'}}</td>
+    <td><small v-for="s in m.samples||[]" :key="s.event_id">{{s.type}} · {{stamp(s.occurred_at)}} · {{s.attempts}} 次<template v-if="s.last_error"> · {{s.last_error}}</template></small><span v-if="!m.samples?.length">—</span></td>
+    <td><button v-if="m.dead>0" class="link" :disabled="m.requeue" @click="retry(m)">{{m.requeue?'等待模块领取':'重投'}}</button></td></tr></tbody></table></div>
+  <Empty v-else hint="没有已启用的模块。"/>
  </section>
 </template>
 <ModuleAccess v-if="target" :target="target" :modules="modules" @close="closeAccess"/>

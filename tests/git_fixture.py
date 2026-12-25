@@ -1,6 +1,6 @@
 """A local, TLS-only, read-only Git mirror. No developer credentials or public repository."""
 import subprocess
-from client import DEPLOY,STORE,password,uid,wait_for,ROOT,fixture_options
+from client import DEPLOY,STORE,password,target,uid,wait_for,ROOT,fixture_options
 from d0 import run,build_binary,LOCAL
 from bootstrap import private,cert
 from test_asset import grant
@@ -54,17 +54,8 @@ def mirror(test,a,g):
         '--entrypoint','/mirror-service',GOLANG,quiet=True)
     test.addCleanup(subprocess.run,['docker','rm','-f',name],capture_output=True)
     k=a.post('credentials',dict(name=host,group=g,secret=secret,days=1,kind='key'))
-    target=uid()
-    trust=(STORE/'ca/tls.crt').read_text()
-    DEPLOY.sql(f"""
-    SET search_path=platform;
-    INSERT INTO connection_target(id,name,provider,host,port,health_path,credential_id,ca_pem,backend_id)
-    VALUES('{target}','{host}','git','{host}',9443,'/health','{k['id']}','{trust}','{uid()}');
-    INSERT INTO connection_operations(target_id,module,operation,verb,path,content_type,auth,required_token) VALUES
-    ('{target}','delivery','git_refs','GET','/refs','application/json','bearer',''),
-    ('{target}','delivery','git_source','POST','/source','application/json','bearer','');
-    """)
-    conn=a.post('connections',dict(name=host,target_id=target,category='other'))['id']
+    tid=target(a,provider='git',name=host,host=host,port=9443,credential=k['id'])
+    conn=a.post('connections',dict(name=host,target_id=tid,category='other'))['id']
     a.put(f'connections/{conn}/references',dict(consumer='delivery/'+g,attached=True))
     grant(a,g,conn,'connection','delivery.connection.use','delivery.connection.probe','delivery.connection.resolve')
     wait_for(lambda:a.post(f'connections/{conn}/test')['healthy'],10)

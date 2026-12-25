@@ -43,6 +43,7 @@ class LabHost:
         hostkey,pub=keys()
         ca,authority=keys()
         principal='test-'+tag
+        self.host_key,self.principal=fingerprint(pub),principal
         private(path/'ca.pub',authority+b'\n')
         private(path/'hostkey',hostkey)
         private(path/(username+'.principal'),principal+'\n')
@@ -61,9 +62,9 @@ class LabHost:
         self.credential=c['id']
         self.account=user.post(AS+'accounts',dict(group_id=group,resource_id=self.server,username=username,
              reference='vault:'+self.credential,purposes=[module]))['id']
-        approve(DEPLOY,module=module,server=self.server,account=self.account,username=username,ip=self.ip,port=2222,
-            region='lab',fingerprint=fingerprint(authority if bad_key else pub),credential=self.credential,
-            version=c['version'],principal=principal)
+        # Attested through the product: address, port and region come from the server record.
+        approve(a,module=module,server=self.server,account=self.account,
+            fingerprint=fingerprint(authority if bad_key else pub),principal=principal)
         self.entry={'server_id':self.server,'account_id':self.account}
         test.assertEqual([],self.received())
 

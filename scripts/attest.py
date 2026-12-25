@@ -1,39 +1,69 @@
-"""Record an operator-verified forced-command test endpoint in the deployment ACL.
+"""Record an operator-verified host key for an account through the admin API.
 
-This installer has no web entry point. Only call after confirming the server's
-fingerprint, dedicated CA, private Docker network and forced-command policy.
+The verification itself stays out of band: confirm the server's fingerprint,
+its dedicated SSH CA, the private network and the forced-command policy of the
+remote account before calling this. Address, port and region are taken from the
+server record, so they never appear on the command line.
 """
-import ipaddress
+
+import argparse
 import re
 import uuid
 
+FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
+MODULES = ("automation", "bastion", "delivery")
 
-def approve(d,*,module,server,account,username,ip,port,region,fingerprint,credential,version,principal):
-    policies={
-        'automation':('ops-worker','ops','execute'),
-        'bastion':('session-gateway','','connect'),
-        'delivery':('release-runner','release','release')
-    }
-    executor,pool,action=policies[module]
-    server,account,credential=[str(uuid.UUID(v)) for v in (server,account,credential)]
-    host=ipaddress.ip_address(ip)
-    if (not host.is_private or host.is_loopback or host.is_link_local or not 1<=int(port)<=65535 or
-        username=='root' or not re.fullmatch(r'SHA256:[A-Za-z0-9+/]{43}',fingerprint) or
-        not all(re.fullmatch(r'[A-Za-z0-9_.-]{1,72}',x) for x in (region,principal,username))):
-        raise ValueError('unverified endpoint')
-    # No join between business schemas. The installer extracts only the opaque
-    # reference consumer, never the credential contents or another group's key.
-    consumer=str(uuid.UUID(d.sql(f"""SELECT data->>'consumer' FROM asset.records
-       WHERE id='{account}' AND kind='account' AND data->>'resource_id'='{server}'
-       AND name='{username}' AND data->>'reference'='vault:{credential}'
-       AND data->'purposes' ? '{module}' AND state='active' AND deleted_at IS NULL;""")))
-    value=d.sql(f"""SET search_path=platform;
-     INSERT INTO ssh_attestations(server_id,account_id,issuer,executor,server_action,account_action,pool,
-        address,port,region,host_key,username,principal,credential_id,credential_version,reference_consumer,expires_at)
-     SELECT '{server}','{account}',m.id,w.id,'{module}.server.{action}','{module}.account.use','{pool}',
-        '{host}',{int(port)},'{region}','{fingerprint}','{username}','{principal}','{credential}',{int(version)},
-        '{consumer}',now()+interval '1 day'
-     FROM services m,services w WHERE m.name='{module}' AND w.name='{executor}' AND m.enabled AND w.enabled
-     RETURNING server_id;""")
-    if value!=server:
-        raise RuntimeError('required execution service is not enabled')
+
+def approve(a, *, module, server, account, fingerprint, principal, days=1):
+    """Attest ``account`` on ``server`` for ``module`` and return the platform result."""
+    if module not in MODULES or not FINGERPRINT.fullmatch(fingerprint):
+        raise ValueError("unverified endpoint")
+    uuid.UUID(server), uuid.UUID(account)
+    return a.post(
+        f"/api/asset/v1/accounts/{account}/attestations/{module}",
+        dict(host_key=fingerprint, principal=principal, days=days),
+    )
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deployment-port", type=int, required=True)
+    parser.add_argument("--module", choices=MODULES, required=True)
+    parser.add_argument("--server", type=uuid.UUID, required=True)
+    parser.add_argument("--account", type=uuid.UUID, required=True)
+    parser.add_argument("--fingerprint", required=True)
+    parser.add_argument("--principal", required=True)
+    parser.add_argument("--days", type=int, default=1)
+    parser.add_argument(
+        "--disable",
+        action="store_true",
+        help="Withdraw the attestation instead of recording it",
+    )
+    args = parser.parse_args(argv)
+    from console import Console
+
+    console = Console(args.deployment_port)
+    try:
+        if args.disable:
+            console.call(
+                "DELETE",
+                f"/api/asset/v1/accounts/{args.account}/attestations/{args.module}",
+            )
+            print("Attestation withdrawn.")
+        else:
+            result = approve(
+                console,
+                module=args.module,
+                server=str(args.server),
+                account=str(args.account),
+                fingerprint=args.fingerprint,
+                principal=args.principal,
+                days=args.days,
+            )
+            print(f"Attestation recorded until {result['expires_at']}.")
+    finally:
+        console.close()
+
+
+if __name__ == "__main__":
+    main()

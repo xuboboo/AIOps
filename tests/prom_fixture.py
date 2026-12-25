@@ -68,18 +68,9 @@ def stop_prom(name):
 def register(a,g,host,secret):
     label='prom-test-'+uid()[:8]
     k=a.post('credentials',dict(name=label,group=g,secret=secret,days=1,kind='key'))
-    target=uid();backend=uid()
-    ca=(STORE/'ca/tls.crt').read_text()
-    DEPLOY.sql(f"""
-    SET search_path=platform;
-    INSERT INTO connection_target(id,name,provider,host,port,login,health_path,credential_id,ca_pem,backend_id)
-    VALUES('{target}','{label}','prometheus','{host}',9090,'observer','/-/ready','{k['id']}','{ca}','{backend}');
-    INSERT INTO connection_operations(target_id,module,operation,verb,path,content_type,auth,required_token) VALUES
-    ('{target}','observability','identity','GET','/api/v1/status/buildinfo','application/json','basic',''),
-    ('{target}','observability','query','POST','/api/v1/query','application/x-www-form-urlencoded','basic',''),
-    ('{target}','observability','write','POST','/api/v1/write','application/x-protobuf','basic','observability.monitor.write');
-    """)
-    conn=a.post('connections',dict(name=label,target_id=target,category='observability'))['id']
+    # The provider profile installs the fixed identity, query and write operations.
+    tid=target(a,provider='prometheus',name=label,host=host,port=9090,login='observer',credential=k['id'])
+    conn=a.post('connections',dict(name=label,target_id=tid,category='observability'))['id']
     a.put(f'connections/{conn}/references',dict(consumer='observability/'+g,attached=True))
     wait_for(lambda:a.post(f'connections/{conn}/test')['healthy'],10)
     return conn

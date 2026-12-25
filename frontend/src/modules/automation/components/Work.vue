@@ -183,7 +183,7 @@ onUnmounted(close)
   <h2>标准检查步骤</h2>
   <label class="check" v-for="(label,k) in checks" :key="k"><input type="checkbox" v-model="form.program.checks" :value="k">{{label}}</label>
   <small>按选择顺序执行　{{form.program.checks.map((k:string)=>checks[k]).join(' → ')}}</small>
-  <p class="notice">仅支持核准的只读检查。未经验证的脚本、写入、命令行和引擎均不开放。</p>
+  <p class="notice">标准检查只有健康、运行时长、磁盘三项，只能在已登记主机证明的隔离测试主机上执行。未经验证的脚本、写入、命令行和引擎均不开放。</p>
  </div>
 </Modal>
 <Modal v-if="dialog==='versions'&&version" :busy="busy" :title="version.name+' · 版本记录'" wide readonly @close="close">

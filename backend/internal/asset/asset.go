@@ -196,6 +196,7 @@ func Configure(s *Server) {
 	businessRoutes(s)
 	collectionRoutes(s)
 	accountRoutes(s)
+	attestationRoutes(s)
 	s.Service("POST", "collections/verify", "collection.recheck", verifyMembers)
 	s.Service("POST", "execution/verify", "resource.recheck", verifyEndpoint)
 }

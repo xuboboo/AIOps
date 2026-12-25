@@ -113,6 +113,21 @@ def bind(a,g,r,typ='group',rid=None):
     return a.post('bindings',dict(group_id=g,role_id=r,resource_type=typ,resource_id=rid or g))['id']
 
 
+def target(a,*,provider,host,name=None,port=None,credential=None,ca=None,**fields):
+    """Register a connection target through the admin API, never by direct SQL."""
+    trust=(STORE/'ca/tls.crt').read_text() if ca is None else Path(ca).read_text()
+    body=dict(name=name or provider+'-'+uid()[:8],provider=provider,host=host,credential_id=credential,ca_pem=trust,**fields)
+    if port is not None:
+        body['port']=port
+    return a.post('connection-targets',body)['id']
+
+
+def lab_address():
+    """A unique private address for one host record. Host identity is unique."""
+    n=int(uid()[:8],16)
+    return f'10.{n>>16&255}.{n>>8&255}.{(n&254)+1}'
+
+
 def scope(a,g,modules):
     for svc in a.get('services'):
         if svc['name'] in modules and svc['group_id']!=g:
@@ -120,9 +135,11 @@ def scope(a,g,modules):
 
 
 def wait_for(fn,seconds=15):
+    """Wait until fn() is truthy and return that value."""
     end=time.monotonic()+seconds
     while time.monotonic()<end:
-        if fn():
-            return
+        value=fn()
+        if value:
+            return value
         time.sleep(.25)
     raise AssertionError('condition not reached within the allotted time')
