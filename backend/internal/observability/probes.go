@@ -32,12 +32,18 @@ func probeRoutes(s *Server) {
 		return v
 	})
 	s.API("GET", "probes", "probe.list", func(r *Request) any {
-		seq := []Record{}
+		candidates := []Record{}
 		for _, v := range r.ListRecords("probe") {
-			if r.Query("business_id") != "" && v.Data["business_id"] != r.Query("business_id") {
-				continue
+			if r.Query("business_id") == "" || v.Data["business_id"] == r.Query("business_id") {
+				candidates = append(candidates, v)
 			}
-			if allowed(r, v.Group, r.Item("probe", "read", v.ID), connection(r, v)) {
+		}
+		ok := judged(r, candidates, func(v Record) []p.Item {
+			return []p.Item{r.Item("probe", "read", v.ID), connection(r, v)}
+		})
+		seq := []Record{}
+		for i, v := range candidates {
+			if ok[i] {
 				seq = append(seq, v)
 			}
 		}

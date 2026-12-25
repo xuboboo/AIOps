@@ -3,6 +3,7 @@ package delivery
 import (
 	"github.com/xuboboo/AIOps/backend/pkg/infra"
 	. "github.com/xuboboo/AIOps/backend/pkg/module"
+	p "github.com/xuboboo/AIOps/backend/pkg/platformv1"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
 	"path/filepath"
 	"strings"
@@ -35,18 +36,21 @@ func upload(r *Request) any {
 	return out
 }
 func listArtifacts(r *Request) any {
-	out := []M{}
-	var bytes int64
-	for _, row := range r.Rows(`SELECT a.id,a.name,a.kind,a.digest,a.bytes,a.created_at,a.actor,a.project_id,a.build_id,a.manifest,b.commit_id,b.version,
+	rows := r.Rows(`SELECT a.id,a.name,a.kind,a.digest,a.bytes,a.created_at,a.actor,a.project_id,a.build_id,a.manifest,b.commit_id,b.version,
    b.repository_id,b.pipeline_id,pr.name project,pr.group_id FROM artifacts a JOIN records pr ON pr.id=a.project_id
    LEFT JOIN builds b ON b.id=a.build_id WHERE a.retired_at IS NULL AND ($1='' OR a.project_id=$1)
-   AND ($2='' OR a.kind=$2) AND strpos(lower(a.name),lower($3))>0 ORDER BY a.created_at DESC`, r.Query("project"), r.Query("kind"), r.Query("q")) {
+   AND ($2='' OR a.kind=$2) AND strpos(lower(a.name),lower($3))>0 ORDER BY a.created_at DESC`, r.Query("project"), r.Query("kind"), r.Query("q"))
+	ok := listing(r, rows, func(row M) string { return Str(row, "group_id") }, func(row M) []p.Item {
 		id := Str(row, "project_id")
-		if !allowed(r, Str(row, "group_id"), r.Item("project", "read", id), r.Item("project", "artifacts", id)) {
-			continue
+		return []p.Item{r.Item("project", "read", id), r.Item("project", "artifacts", id)}
+	})
+	out := []M{}
+	var bytes int64
+	for i, row := range rows {
+		if ok[i] {
+			bytes += row["bytes"].(int64)
+			out = append(out, row)
 		}
-		bytes += row["bytes"].(int64)
-		out = append(out, row)
 	}
 	data := r.List(out)
 	data["bytes"] = bytes

@@ -198,14 +198,17 @@ func activity(r *Request) any {
 	return filterTerminals(r, v, r.Rows("SELECT * FROM device_activity WHERE project_id=$1 ORDER BY at DESC", v.ID))
 }
 func filterTerminals(r *Request, v Record, rows []M) M {
-	out := []M{}
-	rights := map[string]bool{"": true}
-	for _, row := range rows {
-		id := Str(row, "terminal_id")
-		if _, ok := rights[id]; !ok {
-			rights[id] = allowed(r, v.Group, r.Item("terminal", "read", id))
+	// An activity without a terminal belongs to the project itself and is
+	// always shown; each terminal is judged once for all of its rows.
+	ok := listing(r, rows, func(M) string { return v.Group }, func(row M) []p.Item {
+		if id := Str(row, "terminal_id"); id != "" {
+			return []p.Item{r.Item("terminal", "read", id)}
 		}
-		if rights[id] {
+		return nil
+	})
+	out := []M{}
+	for i, row := range rows {
+		if ok[i] {
 			out = append(out, row)
 		}
 	}

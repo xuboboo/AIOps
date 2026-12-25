@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	. "github.com/xuboboo/AIOps/backend/pkg/module"
+	p "github.com/xuboboo/AIOps/backend/pkg/platformv1"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
 	"sort"
 	"strings"
@@ -107,10 +108,19 @@ func search(r *Request) any {
 		businessName = biz.Name
 	}
 	seq := r.Filter(r.Candidates([]string{"library"}, "state='active' AND ($2='' OR id=$2)", r.Query("library_id")), "read")
+	// Every library is read through one authorization instead of one each.
+	keys := make([]p.Item, len(seq))
+	for i, v := range seq {
+		keys[i] = r.Item("library", "read", v.ID)
+	}
+	x := r.Index(keys)
+	// The folders and the live documents of every library are each read once.
+	scopes := readScopes(r, seq, x)
+	docsOf := documentsOf(r, scopes)
 	out := []M{}
 	missing := 0
 	for _, v := range seq {
-		sc := access(r, v.ID, "read")
+		sc := *scopes[v.ID]
 		env := ""
 		if business != "" {
 			links := r.Rows("SELECT environment FROM library_links WHERE business_id=$1 AND library_id=$2 AND attached_at<=$3", business, v.ID, until)
@@ -121,7 +131,7 @@ func search(r *Request) any {
 		}
 		ids := []string{}
 		docs := map[string]M{}
-		for _, d := range sc.docs(r, false) {
+		for _, d := range docsOf[v.ID] {
 			if (format == "" || format == d["format"]) && sc.contains(Str(d, "folder"), r.Query("folder")) {
 				id := Str(d, "id")
 				docs[id] = d

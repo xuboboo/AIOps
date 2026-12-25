@@ -34,16 +34,31 @@ func (v References) resolve(ref string) string {
 func same(r *Request, group string, items ...p.Item) {
 	Permit(slices.Contains(r.Identity.Groups, group) && slices.Contains(r.Joint(items...).Groups, group))
 }
+func member(r *Request, g string) bool {
+	return slices.Contains(r.Identity.Groups, g)
+}
+
+// allowed is judged from an authorization made for this one call.
 func allowed(r *Request, g string, items ...p.Item) bool {
-	if !slices.Contains(r.Identity.Groups, g) {
-		return false
-	}
-	for _, d := range r.Batch(items) {
-		if !d.Allow || !slices.Contains(d.Groups, g) {
-			return false
+	return member(r, g) && r.Index(items).Held(g, items...)
+}
+
+// listing authorizes what every row needs in one request and reports whether
+// the group of each row holds all of it. Rows in groups the caller does not
+// belong to are never asked for, exactly as allowed would not ask for them.
+func listing[T any](r *Request, rows []T, group func(T) string, items func(T) []p.Item) []bool {
+	keys := []p.Item{}
+	for _, row := range rows {
+		if member(r, group(row)) {
+			keys = append(keys, items(row)...)
 		}
 	}
-	return true
+	x := r.Index(keys)
+	out := make([]bool, len(rows))
+	for i, row := range rows {
+		out[i] = member(r, group(row)) && x.Held(group(row), items(row)...)
+	}
+	return out
 }
 func guard(r *Request) {
 	r.Action = "policy.block"
@@ -137,9 +152,13 @@ func createRepo(r *Request) any {
 	return rec
 }
 func repos(r *Request) any {
+	seq := r.ListRecords("repository")
+	ok := listing(r, seq, func(v Record) string { return v.Group }, func(v Record) []p.Item {
+		return []p.Item{r.Item("project", "read", Str(v.Data, "project_id"))}
+	})
 	out := []Record{}
-	for _, v := range r.ListRecords("repository") {
-		if allowed(r, v.Group, r.Item("project", "read", Str(v.Data, "project_id"))) {
+	for i, v := range seq {
+		if ok[i] {
 			out = append(out, v)
 		}
 	}

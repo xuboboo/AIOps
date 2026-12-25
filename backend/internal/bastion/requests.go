@@ -67,20 +67,43 @@ func apply(r *Request) any {
 	return M{"id": id, "state": "pending", "revision": 1}
 }
 func applications(r *Request) any {
-	out := []M{}
-	for _, a := range r.Rows(`SELECT a.*,p.name policy,p.data->>'mode' AS mode,coalesce(a.valid_to,a.requested_to)<now() AS expired
-  FROM applications a JOIN records p ON p.id=a.policy_id WHERE ($1='' OR a.state=$1) AND ($2='' OR a.server_id=$2) ORDER BY a.created_at DESC`, r.Query("state"), r.Query("server")) {
-		v := Policy{Server: Str(a, "server_id"), Account: Str(a, "account_id")}
-		group := Str(a, "group_id")
-		op := "approve"
+	rows := r.Rows(`SELECT a.*,p.name policy,p.data->>'mode' AS mode,coalesce(a.valid_to,a.requested_to)<now() AS expired
+  FROM applications a JOIN records p ON p.id=a.policy_id WHERE ($1='' OR a.state=$1) AND ($2='' OR a.server_id=$2) ORDER BY a.created_at DESC`, r.Query("state"), r.Query("server"))
+	// What an application needs depends on whether the caller is its applicant.
+	type entry struct {
+		policy                     Policy
+		group, policyID, operation string
+	}
+	entries := make([]entry, len(rows))
+	for i, a := range rows {
+		entries[i] = entry{Policy{Server: Str(a, "server_id"), Account: Str(a, "account_id")}, Str(a, "group_id"), Str(a, "policy_id"), "approve"}
 		if a["actor"] == r.Subject {
-			op = "apply"
+			entries[i].operation = "apply"
 		}
-		if !allowed(r, group, v.items(r, Str(a, "policy_id"), op)...) {
+	}
+	ok := listing(r, entries, func(e entry) string { return e.group }, func(e entry) []p.Item {
+		return e.policy.items(r, e.policyID, e.operation)
+	})
+	// The review history of every shown application is read in one query.
+	ids, history := []string{}, map[string][]M{}
+	for i, a := range rows {
+		if ok[i] {
+			id := Str(a, "id")
+			ids, history[id] = append(ids, id), []M{}
+		}
+	}
+	for _, step := range r.Rows("SELECT application_id,revision,actor,state,remarks,at FROM reviews WHERE application_id=ANY($1::text[]) ORDER BY at", ids) {
+		id := Str(step, "application_id")
+		delete(step, "application_id")
+		history[id] = append(history[id], step)
+	}
+	out := []M{}
+	for i, a := range rows {
+		if !ok[i] {
 			continue
 		}
 		delete(a, "review_grant")
-		a["history"] = r.Rows("SELECT revision,actor,state,remarks,at FROM reviews WHERE application_id=$1 ORDER BY at", a["id"])
+		a["history"] = history[Str(a, "id")]
 		out = append(out, a)
 	}
 	return r.List(out)

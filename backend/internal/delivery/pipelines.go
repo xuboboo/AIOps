@@ -148,14 +148,32 @@ func history(r *Request) any {
   FROM versions v JOIN pipelines p ON p.id=v.id WHERE v.id=$1 ORDER BY v.version DESC`, v.ID))
 }
 func pipelines(r *Request) any {
-	out := []Record{}
-	for _, v := range r.ListRecords("pipeline") {
-		if allowed(r, v.Group, viewItems(r, v, "read")...) {
-			v.Data["locked"] = running(r, v.ID)
-			out = append(out, v)
+	seq := r.ListRecords("pipeline")
+	ok := listing(r, seq, func(v Record) string { return v.Group }, func(v Record) []p.Item {
+		return viewItems(r, v, "read")
+	})
+	shown, ids := []Record{}, []string{}
+	for i, v := range seq {
+		if ok[i] {
+			shown, ids = append(shown, v), append(ids, v.ID)
 		}
 	}
-	return r.Paginate(out)
+	// One query tells which of the shown pipelines cannot be changed.
+	locked := busy(r, ids)
+	for _, v := range shown {
+		v.Data["locked"] = locked[v.ID]
+	}
+	return r.Paginate(shown)
+}
+
+// busy is which of the given pipelines have a build in flight or awaiting
+// confirmation, read together.
+func busy(r *Request, ids []string) map[string]bool {
+	out := map[string]bool{}
+	for _, row := range r.Rows("SELECT DISTINCT pipeline_id FROM builds WHERE state IN ('queued','waiting','running','unknown','cancelling','confirm') AND pipeline_id=ANY($1::text[])", ids) {
+		out[Str(row, "pipeline_id")] = true
+	}
+	return out
 }
 func buildItems(r *Request, pipe Record, repo Record) []p.Item {
 	return append(viewItems(r, pipe, "build"), r.Item("project", "build", Str(pipe.Data, "project_id")), r.Item("connection", "use", Str(repo.Data, "connection_id")))

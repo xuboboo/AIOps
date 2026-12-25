@@ -1,4 +1,5 @@
 import base64
+import concurrent.futures
 import datetime
 import unittest
 import urllib.parse
@@ -94,5 +95,33 @@ class Knowledge(unittest.TestCase):
         self.assertEqual(0,b.get(K+'search?q=shared-err')['total'])
         self.assertEqual(data,both.get(file)['bytes'])
         print('knowledge revoke request',b.trace)
+
+    def test_listing_does_not_slow_down_with_rows(self):
+        # Sixty libraries are listed about as quickly as fifteen. A listing
+        # authorizes its rows together; one platform round trip per row made
+        # the page take four times longer when it had four times as many rows.
+        a=self.a
+        g=group(a)
+        allow_types(a,g,'knowledge','library')
+        u,_=create_user(a,[g])
+        workers=[create_user(a,[g])[0] for _ in range(8)]
+        def create(n):
+            workers[n%len(workers)].post(K+'libraries',dict(group_id=g,name=f'列表库 {n:02d}'),status=201)
+        def listing():
+            best=float('inf')
+            for _ in range(5):
+                start=time.perf_counter()
+                page=u.get(K+'libraries?page_size=100')
+                best=min(best,time.perf_counter()-start)
+            return best,page['total']
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            list(pool.map(create,range(15)))
+        fifteen,first=listing()
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            list(pool.map(create,range(15,60)))
+        sixty,second=listing()
+        print(f'knowledge listing seconds: 15 rows {fifteen:.3f}, 60 rows {sixty:.3f}')
+        self.assertEqual((15,60),(first,second))
+        self.assertLess(sixty,2.2*fifteen,f'60 rows took {sixty:.3f}s against {fifteen:.3f}s for 15')
 
 if __name__=='__main__':unittest.main(verbosity=2)

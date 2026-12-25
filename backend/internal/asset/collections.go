@@ -164,14 +164,21 @@ func accountRoutes(s *Server) {
 		return v
 	})
 	s.API("GET", "accounts", "account.list", func(r *Request) any {
-		seq := r.ListRecords("account")
-		out := []Record{}
-		for _, v := range seq {
-			id := Str(v.Data, "resource_id")
-			if r.Query("resource_id") != "" && id != r.Query("resource_id") {
-				continue
+		ids, picked := named(r), []Record{}
+		for _, v := range r.ListRecords("account") {
+			if id := Str(v.Data, "resource_id"); (r.Query("resource_id") == "" || id == r.Query("resource_id")) && (ids == nil || slices.Contains(ids, v.ID)) {
+				picked = append(picked, v)
 			}
-			if len(r.Filter(r.Candidates(baseKinds, "id=$2", id), "read")) == 0 {
+		}
+		// The asset of every account is read and authorized together.
+		targets := make([]string, len(picked))
+		for i, v := range picked {
+			targets[i] = Str(v.Data, "resource_id")
+		}
+		ok := readable(r, baseKinds, targets)
+		out := []Record{}
+		for _, v := range picked {
+			if !ok[Str(v.Data, "resource_id")] {
 				continue
 			}
 			delete(v.Data, "reference")

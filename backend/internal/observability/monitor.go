@@ -3,6 +3,7 @@ package observability
 import (
 	"net"
 	"slices"
+	"strings"
 
 	. "github.com/xuboboo/AIOps/backend/pkg/module"
 	p "github.com/xuboboo/AIOps/backend/pkg/platformv1"
@@ -40,14 +41,40 @@ func register(r *Request) any {
 	lock(r, v, true)
 	return v
 }
-func allowed(r *Request, g string, items ...p.Item) bool {
-	ds := r.Batch(items)
+
+// granted is the rule for one record in one group: every item is held there,
+// and nothing in it belongs to another group.
+func granted(g string, ds ...p.Decision) bool {
 	for _, d := range ds {
 		if !d.Allow || !slices.Contains(d.Groups, g) || d.Owner != "" && d.Owner != g {
 			return false
 		}
 	}
 	return true
+}
+func allowed(r *Request, g string, items ...p.Item) bool {
+	return granted(g, r.Batch(items)...)
+}
+
+// judged authorizes what every record of a listing needs in one request, then
+// applies the rule to each record in its own group.
+func judged(r *Request, seq []Record, needs func(Record) []p.Item) []bool {
+	keys := []p.Item{}
+	own := make([][]p.Item, len(seq))
+	for i, v := range seq {
+		own[i] = needs(v)
+		keys = append(keys, own[i]...)
+	}
+	x := r.Index(keys)
+	out := make([]bool, len(seq))
+	for i, v := range seq {
+		ds := make([]p.Decision, len(own[i]))
+		for j, it := range own[i] {
+			ds[j] = x[it]
+		}
+		out[i] = granted(v.Group, ds...)
+	}
+	return out
 }
 func connection(r *Request, v Record) p.Item {
 	return r.Item("connection", "use", Str(v.Data, "connection_id"))
@@ -65,23 +92,57 @@ func instanceView(r *Request, v Record, probe bool) Record {
 	if probe {
 		alive(r, v, "identity", nil, p.Access{Group: v.Group, Items: []p.Item{r.Item("instance", "read", v.ID)}})
 	}
-	count := 0
-	for _, m := range r.Filter(r.Candidates([]string{"monitor"}, "data->>'instance_id'=$2", v.ID), "read") {
-		if allowed(r, v.Group, items(r, v, m, "read")...) && visibleTarget(r, m) {
-			count++
-		}
-	}
-	v.Data["monitors"] = count
+	v.Data["monitors"] = monitorCounts(r, []Record{v})[v.ID]
 	return v
 }
-func instances(r *Request) any {
-	seq := []Record{}
-	for _, v := range r.ListRecords("instance") {
-		if allowed(r, v.Group, r.Item("instance", "read", v.ID), connection(r, v)) {
-			seq = append(seq, instanceView(r, v, false))
+
+// monitorCounts is how many monitors of each listed instance the caller may
+// read. The monitors, their authorization and their targets are each read in
+// one go rather than once per monitor.
+func monitorCounts(r *Request, seq []Record) map[string]int {
+	ids, owners := make([]string, len(seq)), make(map[string]Record, len(seq))
+	for i, v := range seq {
+		ids[i], owners[v.ID] = v.ID, v
+	}
+	monitors := r.Candidates([]string{"monitor"}, "data->>'instance_id'=ANY($2::text[])", ids)
+	keys := make([]p.Item, 0, 2*len(seq)+2*len(monitors))
+	for _, v := range seq {
+		keys = append(keys, r.Item("instance", "read", v.ID), connection(r, v))
+	}
+	for _, m := range monitors {
+		keys = append(keys, r.Item("monitor", "read", m.ID), r.Item(Str(m.Data, "target_kind"), "read", Str(m.Data, "target_id")))
+	}
+	x := r.Index(keys)
+	targets := targetsVisible(r, monitors)
+	counts := map[string]int{}
+	for _, m := range monitors {
+		v, listed := owners[Str(m.Data, "instance_id")]
+		if !listed {
+			continue
+		}
+		d := x[r.Item("monitor", "read", m.ID)]
+		if Owned(d, m.Group) && granted(v.Group, d, x[r.Item("instance", "read", v.ID)], x[r.Item(Str(m.Data, "target_kind"), "read", Str(m.Data, "target_id"))], x[connection(r, v)]) && targets[m.ID] {
+			counts[v.ID]++
 		}
 	}
-	return r.Paginate(seq)
+	return counts
+}
+func instances(r *Request) any {
+	seq := r.ListRecords("instance")
+	ok := judged(r, seq, func(v Record) []p.Item {
+		return []p.Item{r.Item("instance", "read", v.ID), connection(r, v)}
+	})
+	shown := []Record{}
+	for i, v := range seq {
+		if ok[i] {
+			shown = append(shown, v)
+		}
+	}
+	counts := monitorCounts(r, shown)
+	for i := range shown {
+		shown[i].Data["monitors"] = counts[shown[i].ID]
+	}
+	return r.Paginate(shown)
 }
 func removeInstance(r *Request) any {
 	v := r.Get("instance", r.Resource, "delete")
@@ -99,24 +160,51 @@ func source(r *Request, m Record) Record {
 func items(r *Request, v, m Record, action string) []p.Item {
 	return []p.Item{r.Item("monitor", action, m.ID), r.Item("instance", "read", v.ID), r.Item(Str(m.Data, "target_kind"), "read", Str(m.Data, "target_id")), connection(r, v)}
 }
-func visibleTarget(r *Request, m Record) bool {
-	var target Record
-	id := Str(m.Data, "target_id")
-	ok := func() (valid bool) {
-		defer func() {
-			if err := recover(); err != nil {
-				p := ProblemFor(err)
-				if p.Status != 403 && p.Status != 404 {
-					panic(err)
+
+// targetsVisible reads the target of every monitor from the asset module, a
+// hundred at a time. A monitor whose target is gone, belongs to another group
+// or is hidden from the caller is not visible. A refused read leaves every
+// target of that request unknown instead of failing the whole listing.
+func targetsVisible(r *Request, seq []Record) map[string]bool {
+	wanted, seen := []string{}, map[string]bool{}
+	for _, m := range seq {
+		if id := Str(m.Data, "target_id"); IsID(id) && !seen[id] {
+			seen[id] = true
+			wanted = append(wanted, id)
+		}
+	}
+	found := map[string]Record{}
+	for part := range slices.Chunk(wanted, 100) {
+		var page struct {
+			Items []Record `json:"items"`
+		}
+		read := func() (ok bool) {
+			defer func() {
+				if err := recover(); err != nil {
+					p := ProblemFor(err)
+					if p.Status != 403 && p.Status != 404 {
+						panic(err)
+					}
+					ok = false
 				}
-				valid = false
-			}
+			}()
+			r.Read("asset", "/resources?ids="+strings.Join(part, ",")+"&page_size=100", &page)
+			return true
 		}()
-		r.Read("asset", "/resources/"+id, &target)
-		return true
-	}()
-	return ok && target.ID == id && target.Group == m.Group && target.Kind == m.Data["target_kind"] && target.Data["environment"] == m.Data["environment"] && target.State != "retired"
+		if read {
+			for _, t := range page.Items {
+				found[t.ID] = t
+			}
+		}
+	}
+	out := make(map[string]bool, len(seq))
+	for _, m := range seq {
+		t, ok := found[Str(m.Data, "target_id")]
+		out[m.ID] = ok && t.Group == m.Group && t.Kind == m.Data["target_kind"] && t.Data["environment"] == m.Data["environment"] && t.State != "retired"
+	}
+	return out
 }
+func visibleTarget(r *Request, m Record) bool { return targetsVisible(r, []Record{m})[m.ID] }
 func authorize(r *Request, m Record, action string) Record {
 	v := source(r, m)
 	Visible(allowed(r, m.Group, items(r, v, m, action)...) && visibleTarget(r, m))
@@ -134,12 +222,41 @@ func monitors(r *Request) any {
 		if r.Query("environment") != "" && r.Query("environment") != m.Data["environment"] {
 			continue
 		}
-		v := source(r, m)
-		if allowed(r, m.Group, items(r, v, m, "read")...) && visibleTarget(r, m) {
-			seq = append(seq, m)
+		seq = append(seq, m)
+	}
+	// The instances of all the monitors are read in one query.
+	sources := instancesOf(r, seq)
+	ok := judged(r, seq, func(m Record) []p.Item {
+		return items(r, sources[Str(m.Data, "instance_id")], m, "read")
+	})
+	targets := targetsVisible(r, seq)
+	out := []Record{}
+	for i, m := range seq {
+		if ok[i] && targets[m.ID] {
+			out = append(out, m)
 		}
 	}
-	return r.Paginate(seq)
+	return r.Paginate(out)
+}
+
+// instancesOf is the instance of every listed monitor, keyed by identifier.
+// A monitor whose instance is gone cannot be shown, and one that points at the
+// instance of another group is refused, exactly as source decides for one.
+func instancesOf(r *Request, seq []Record) map[string]Record {
+	ids := make([]string, len(seq))
+	for i, m := range seq {
+		ids[i] = Str(m.Data, "instance_id")
+	}
+	out := map[string]Record{}
+	for _, v := range r.Candidates([]string{"instance"}, "id=ANY($2::text[])", ids) {
+		out[v.ID] = v
+	}
+	for _, m := range seq {
+		v, found := out[Str(m.Data, "instance_id")]
+		Visible(found)
+		Permit(v.Group == m.Group)
+	}
+	return out
 }
 func bind(r *Request) any {
 	var in struct {

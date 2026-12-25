@@ -5,6 +5,7 @@ import (
 	p "github.com/xuboboo/AIOps/backend/pkg/platformv1"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -30,12 +31,26 @@ func allowed(r *Request, group string, items ...p.Item) bool {
 	if !slices.Contains(r.Identity.Groups, group) {
 		return false
 	}
-	for _, d := range r.Batch(items) {
-		if !d.Allow || !slices.Contains(d.Groups, group) {
-			return false
+	return r.Index(items).Held(group, items...)
+}
+
+// listing authorizes what every row needs in one request and reports whether
+// the group of each row holds all of it. Rows in groups the caller does not
+// belong to are never asked for, exactly as allowed would not ask for them.
+func listing[T any](r *Request, rows []T, group func(T) string, items func(T) []p.Item) []bool {
+	member := func(g string) bool { return slices.Contains(r.Identity.Groups, g) }
+	keys := []p.Item{}
+	for _, row := range rows {
+		if member(group(row)) {
+			keys = append(keys, items(row)...)
 		}
 	}
-	return true
+	x := r.Index(keys)
+	out := make([]bool, len(rows))
+	for i, row := range rows {
+		out[i] = member(group(row)) && x.Held(group(row), items(row)...)
+	}
+	return out
 }
 func subset(ops, max []string) bool {
 	seen := map[string]bool{}
@@ -68,14 +83,31 @@ func (v Policy) items(r *Request, policy string, ops ...string) []p.Item {
 	}
 	return items
 }
+
+// linked is whether the account is the policy's account for that very host,
+// in the host's group, and enabled for this module.
+func (v Policy) linked(host, account Record) bool {
+	return host.ID == v.Server && account.ID == v.Account && account.Data["resource_id"] == host.ID && host.Group == account.Group &&
+		slices.Contains(Strings(account.Data, "purposes"), "bastion")
+}
+
+// controlled is whether the host is an active test host with an active account.
+func controlled(host, account Record) bool {
+	return host.State == "active" && account.State == "active" && host.Data["test"] == true && host.Data["environment"] == "测试"
+}
+
+// limited is whether the account's remote restrictions match the access mode.
+func (v Policy) limited(account Record) bool {
+	return v.Mode == "readonly" && account.Name == "viewer" || v.Mode == "files" && account.Name == "exchange"
+}
 func (v Policy) source(r *Request) (Record, Record) {
 	Require(IsID(v.Server) && IsID(v.Account), "从资产选择主机及账号")
 	var host, account Record
 	r.Read("asset", "/servers/"+v.Server, &host)
 	r.Read("asset", "/accounts/"+v.Account, &account)
-	Permit(host.ID == v.Server && account.ID == v.Account && account.Data["resource_id"] == host.ID && host.Group == account.Group && slices.Contains(Strings(account.Data, "purposes"), "bastion"))
-	Check(host.State == "active" && account.State == "active" && host.Data["test"] == true && host.Data["environment"] == "测试", "此入口只允许受控的测试主机")
-	Check(v.Mode == "readonly" && account.Name == "viewer" || v.Mode == "files" && account.Name == "exchange", "账号的目标侧限制必须与访问方式匹配")
+	Permit(v.linked(host, account))
+	Check(controlled(host, account), "此入口只允许受控的测试主机")
+	Check(v.limited(account), "账号的目标侧限制必须与访问方式匹配")
 	return host, account
 }
 func savePolicy(r *Request) any {
@@ -115,32 +147,78 @@ func policyHistory(r *Request) any {
 	versions := r.Rows("SELECT actor,revision,known_at,snapshot FROM record_history WHERE id=$1 ORDER BY revision DESC", rec.ID)
 	return r.List(versions)
 }
-func available(r *Request) any {
-	records := r.ListRecords("policy")
-	out := []Record{}
-	for _, rec := range records {
-		v := As[Policy](rec.Data)
-		if !allowed(r, rec.Group, v.items(r, rec.ID)...) {
-			continue
+
+// sources reads the host and the account of every policy from the asset module,
+// a hundred at a time. Whatever could not be read is absent, which leaves the
+// policies naming it unavailable, as a refused read does for a single policy.
+func sources(r *Request, seq []Policy) (map[string]Record, map[string]Record) {
+	hosts, accounts := map[string]Record{}, map[string]Record{}
+	kinds := map[string]*map[string]Record{"server": &hosts, "account": &accounts}
+	ids, seen := map[string][]string{}, map[string]bool{}
+	for _, v := range seq {
+		for _, pair := range [][2]string{{"server", v.Server}, {"account", v.Account}} {
+			if IsID(pair[1]) && !seen[pair[0]+pair[1]] {
+				seen[pair[0]+pair[1]] = true
+				ids[pair[0]] = append(ids[pair[0]], pair[1])
+			}
 		}
-		rec.Data["availability"] = "unavailable"
-		func() {
-			defer func() {
-				if err := recover(); err != nil {
-					_ = ProblemFor(err)
+	}
+	for kind, list := range ids {
+		for part := range slices.Chunk(list, 100) {
+			func() {
+				defer func() {
+					if err := recover(); err != nil {
+						_ = ProblemFor(err)
+					}
+				}()
+				var page struct {
+					Items []Record `json:"items"`
+				}
+				r.Read("asset", "/"+kind+"s?ids="+strings.Join(part, ",")+"&page_size=100", &page)
+				for _, v := range page.Items {
+					(*kinds[kind])[v.ID] = v
 				}
 			}()
-			host, account := v.source(r)
-			if host.Group != rec.Group {
-				return
+		}
+	}
+	return hosts, accounts
+}
+func available(r *Request) any {
+	records := r.ListRecords("policy")
+	type entry struct {
+		record Record
+		policy Policy
+	}
+	entries := make([]entry, len(records))
+	for i, rec := range records {
+		entries[i] = entry{rec, As[Policy](rec.Data)}
+	}
+	ok := listing(r, entries, func(e entry) string { return e.record.Group }, func(e entry) []p.Item {
+		return e.policy.items(r, e.record.ID)
+	})
+	shown := []entry{}
+	for i, e := range entries {
+		if ok[i] {
+			e.record.Data["availability"] = "unavailable"
+			shown = append(shown, e)
+		}
+	}
+	policies := make([]Policy, len(shown))
+	for i, e := range shown {
+		policies[i] = e.policy
+	}
+	hosts, accounts := sources(r, policies)
+	out := []Record{}
+	for _, e := range shown {
+		host, account := hosts[e.policy.Server], accounts[e.policy.Account]
+		if e.policy.linked(host, account) && controlled(host, account) && e.policy.limited(account) && host.Group == e.record.Group {
+			e.record.Data["resource"] = M{"name": host.Name, "environment": host.Data["environment"], "region": host.Data["region"], "username": account.Name}
+			e.record.Data["availability"] = e.record.State
+			if e.record.State == "active" && (Now().Before(e.policy.Starts) || !Now().Before(e.policy.Ends)) {
+				e.record.Data["availability"] = "outside"
 			}
-			rec.Data["resource"] = M{"name": host.Name, "environment": host.Data["environment"], "region": host.Data["region"], "username": account.Name}
-			rec.Data["availability"] = rec.State
-			if rec.State == "active" && (Now().Before(v.Starts) || !Now().Before(v.Ends)) {
-				rec.Data["availability"] = "outside"
-			}
-		}()
-		out = append(out, rec)
+		}
+		out = append(out, e.record)
 	}
 	return r.Paginate(out)
 }

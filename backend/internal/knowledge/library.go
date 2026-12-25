@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	. "github.com/xuboboo/AIOps/backend/pkg/module"
+	p "github.com/xuboboo/AIOps/backend/pkg/platformv1"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
 	"slices"
 	"sort"
@@ -42,22 +43,40 @@ type scope struct {
 	folders map[string]M
 }
 
-func access(r *Request, id, action string) scope {
-	v := r.Get("library", id, "read")
-	Visible(v.State == "active")
-	items := []string{"read"}
-	if action != "read" {
-		items = append(items, action)
-	}
-	ds := r.CheckRecord(v, items[0])
-	if len(items) > 1 {
-		ds = r.Joint(r.Item("library", "read", id), r.Item("library", action, id))
-	}
-	sc := scope{v, ds.Groups, map[string]M{}}
-	for _, f := range r.Rows("SELECT id,name,parent,restricted_to,position,version FROM folders WHERE library_id=$1 AND deleted_at IS NULL", id) {
+// newScope is what a caller holding the library in the given groups may reach
+// inside it: the folders they can pass through, and so the documents below.
+func newScope(r *Request, v Record, groups []string) scope {
+	sc := scope{library: v, groups: groups, folders: map[string]M{}}
+	for _, f := range r.Rows("SELECT id,name,parent,restricted_to,position,version FROM folders WHERE library_id=$1 AND deleted_at IS NULL", v.ID) {
 		sc.folders[Str(f, "id")] = f
 	}
 	return sc
+}
+
+// readScopes is the read scope of every listed library at once, by identifier.
+// The caller holds each library in the groups of its decision, and one query
+// reads the folders of all of them.
+func readScopes(r *Request, seq []Record, x Indexed) map[string]*scope {
+	ids, byLibrary := make([]string, len(seq)), make(map[string]*scope, len(seq))
+	for i, v := range seq {
+		ids[i] = v.ID
+		byLibrary[v.ID] = &scope{library: v, groups: x[r.Item("library", "read", v.ID)].Groups, folders: map[string]M{}}
+	}
+	for _, f := range r.Rows("SELECT library_id,id,name,parent,restricted_to,position,version FROM folders WHERE library_id=ANY($1::text[]) AND deleted_at IS NULL", ids) {
+		if sc := byLibrary[Str(f, "library_id")]; sc != nil {
+			sc.folders[Str(f, "id")] = f
+		}
+	}
+	return byLibrary
+}
+func access(r *Request, id, action string) scope {
+	v := r.Get("library", id, "read")
+	Visible(v.State == "active")
+	ds := r.CheckRecord(v, "read")
+	if action != "read" {
+		ds = r.Joint(r.Item("library", "read", id), r.Item("library", action, id))
+	}
+	return newScope(r, v, ds.Groups)
 }
 func restrict(groups, allowed []string) []string {
 	if len(allowed) == 0 {
@@ -87,14 +106,40 @@ func (sc scope) path(id string, own []string) (string, bool) {
 	return strings.Join(labels, " / "), len(groups) > 0
 }
 func (sc scope) docs(r *Request, trash bool) []M {
-	rows := r.Rows(`SELECT d.*,v.author,v.available_at,(v.object->>'bytes')::int AS bytes
+	return sc.reachable(r.Rows(`SELECT d.*,v.author,v.available_at,(v.object->>'bytes')::int AS bytes
  FROM documents d JOIN versions v ON d.id=v.document AND d.version=v.version
- WHERE d.library_id=$1 AND (d.deleted_at IS NOT NULL)=$2 ORDER BY position,d.name`, sc.library.ID, trash)
+ WHERE d.library_id=$1 AND (d.deleted_at IS NOT NULL)=$2 ORDER BY position,d.name`, sc.library.ID, trash))
+}
+
+// reachable keeps the documents the caller may pass into, in the order given.
+func (sc scope) reachable(docs []M) []M {
 	out := []M{}
-	for _, doc := range rows {
+	for _, doc := range docs {
 		if path, ok := sc.path(Str(doc, "folder"), Strings(doc, "restricted_to")); ok {
 			doc["path"] = path
 			out = append(out, doc)
+		}
+	}
+	return out
+}
+
+// documentsOf is what docs gives for every scoped library, read in one query
+// and kept in the same order within each library.
+func documentsOf(r *Request, byLibrary map[string]*scope) map[string][]M {
+	ids := make([]string, 0, len(byLibrary))
+	for id := range byLibrary {
+		ids = append(ids, id)
+	}
+	out := map[string][]M{}
+	if len(ids) == 0 {
+		return out
+	}
+	rows := r.Rows(`SELECT d.*,v.author,v.available_at,(v.object->>'bytes')::int AS bytes
+ FROM documents d JOIN versions v ON d.id=v.document AND d.version=v.version
+ WHERE d.library_id=ANY($1::text[]) AND d.deleted_at IS NULL ORDER BY d.library_id,position,d.name`, ids)
+	for _, row := range rows {
+		if sc := byLibrary[Str(row, "library_id")]; sc != nil {
+			out[sc.library.ID] = append(out[sc.library.ID], sc.reachable([]M{row})...)
 		}
 	}
 	return out
@@ -112,26 +157,52 @@ func (sc scope) doc(r *Request, id string, trash, lock bool) M {
 }
 func list(r *Request) any {
 	seq := r.ListRecords("library")
+	managed := r.Query("managed") == "1"
+	// Reading every library, and managing those that need it, is authorized
+	// once for the whole listing, exactly as its folders, documents and the
+	// caller's own marks are each read once.
+	keys := make([]p.Item, 0, 2*len(seq))
+	active, ids := []Record{}, make([]string, len(seq))
+	for i, v := range seq {
+		ids[i] = v.ID
+		keys = append(keys, r.Item("library", "read", v.ID))
+		if v.State != "active" || managed {
+			keys = append(keys, r.Item("library", "manage", v.ID))
+		}
+		if v.State == "active" {
+			active = append(active, v)
+		}
+	}
+	x := r.Index(keys)
+	docs := documentsOf(r, readScopes(r, active, x))
+	marks, linked := map[string]M{}, map[string]bool{}
+	for _, row := range r.Rows("SELECT library_id,favorite,recent FROM personal WHERE subject=$1 AND library_id=ANY($2::text[])", r.Subject, ids) {
+		marks[Str(row, "library_id")] = row
+	}
+	var business Record
+	if r.Query("business_id") != "" {
+		Require(IsID(r.Query("business_id")), "业务标识无效")
+		r.Read("asset", "/businesses/"+r.Query("business_id"), &business)
+		for _, row := range r.Rows("SELECT library_id FROM library_links WHERE business_id=$1 AND library_id=ANY($2::text[])", business.ID, ids) {
+			linked[Str(row, "library_id")] = true
+		}
+	}
 	out := []Record{}
 	for _, v := range seq {
-		if v.State != "active" {
-			if len(r.Filter([]Record{v}, "manage")) == 0 {
-				continue
-			}
-		} else {
-			sc := access(r, v.ID, "read")
-			docs := sc.docs(r, false)
-			v.Data["documents"] = len(docs)
+		if v.State != "active" && !Owned(x[r.Item("library", "manage", v.ID)], v.Group) {
+			continue
+		}
+		if v.State == "active" {
 			var size int64
-			for _, d := range docs {
+			for _, d := range docs[v.ID] {
 				size += int64(d["bytes"].(int32))
 			}
+			v.Data["documents"] = len(docs[v.ID])
 			v.Data["current_bytes"] = size
 		}
-		p := r.Rows("SELECT favorite,recent FROM personal WHERE subject=$1 AND library_id=$2", r.Subject, v.ID)
-		if len(p) > 0 {
-			v.Data["favorite"] = p[0]["favorite"]
-			v.Data["recent"] = p[0]["recent"]
+		if m, ok := marks[v.ID]; ok {
+			v.Data["favorite"] = m["favorite"]
+			v.Data["recent"] = m["recent"]
 		}
 		if r.Query("favorites") == "1" && v.Data["favorite"] != true {
 			continue
@@ -139,19 +210,14 @@ func list(r *Request) any {
 		if r.Query("recent") == "1" && v.Data["recent"] == nil {
 			continue
 		}
-		if r.Query("managed") == "1" && len(r.Filter([]Record{v}, "manage")) == 0 {
+		if managed && !Owned(x[r.Item("library", "manage", v.ID)], v.Group) {
 			continue
 		}
 		if r.Query("shared") == "1" && slices.Contains(r.Identity.Groups, v.Group) {
 			continue
 		}
-		if r.Query("business_id") != "" {
-			Require(IsID(r.Query("business_id")), "业务标识无效")
-			var biz Record
-			r.Read("asset", "/businesses/"+r.Query("business_id"), &biz)
-			if !r.Exists("SELECT 1 FROM library_links WHERE library_id=$1 AND business_id=$2", v.ID, biz.ID) {
-				continue
-			}
+		if business.ID != "" && !linked[v.ID] {
+			continue
 		}
 		out = append(out, v)
 	}

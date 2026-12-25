@@ -46,9 +46,13 @@ func (r *Request) CanCreate(kind, group string) {
 	it.Type = "group"
 	r.Joint(it)
 }
+
+// Owned is a decision about a record for its own group: the group holds the
+// permission on that exact record.
+func Owned(d Decision, group string) bool { return d.Allow && d.Owner == group && group != "" }
 func (r *Request) CheckRecord(v Record, action string) Decision {
 	d := r.Batch([]Item{r.Item(v.Kind, action, v.ID)})[0]
-	ok := d.Allow && d.Owner == v.Group && v.Group != ""
+	ok := Owned(d, v.Group)
 	if action == "read" {
 		Visible(ok)
 	} else {
@@ -77,11 +81,49 @@ func (r *Request) Filter(seq []Record, action string) []Record {
 	results := r.Batch(items)
 	out := []Record{}
 	for i, d := range results {
-		if d.Allow && seq[i].Group == d.Owner && d.Owner != "" {
+		if Owned(d, seq[i].Group) {
 			out = append(out, seq[i])
 		}
 	}
 	return out
+}
+
+// Indexed keeps the decisions of one authorization by item. A listing asks for
+// everything its rows need before judging any of them, so its cost no longer
+// grows with the number of rows.
+type Indexed map[Item]Decision
+
+// Index asks for each distinct item once. Every platform round trip costs the
+// same whether it carries one item or five hundred.
+func (r *Request) Index(items []Item) Indexed {
+	uniq := slices.Clone(items)
+	slices.SortFunc(uniq, func(a, b Item) int {
+		if c := strings.Compare(a.Permission, b.Permission); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Type, b.Type); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	uniq = slices.Compact(uniq)
+	x := make(Indexed, len(uniq))
+	for i, d := range r.Batch(uniq) {
+		x[uniq[i]] = d
+	}
+	return x
+}
+
+// Held reports whether the group holds every item. An item that was never
+// authorized is not held.
+func (x Indexed) Held(group string, items ...Item) bool {
+	for _, it := range items {
+		d := x[it]
+		if !d.Allow || !slices.Contains(d.Groups, group) {
+			return false
+		}
+	}
+	return true
 }
 
 const fields = "id,kind,group_id,name,state,revision,creator,created_at,updated_at,data"

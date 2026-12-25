@@ -207,14 +207,26 @@ func builds(r *Request) any {
  WHERE ($1='' OR b.pipeline_id=$1) AND ($2='' OR b.state=$2) AND ($3='' OR strpos(lower(v.name),lower($3))>0 OR b.request_id=$3)
  ORDER BY b.seq DESC`, r.Query("pipeline"), r.Query("state"), r.Query("q"))
 	out := []M{}
-	visible := map[string]bool{}
+	ids, wanted := []string{}, map[string]bool{}
 	for _, row := range rows {
-		id := Str(row, "pipeline_id")
-		if _, ok := visible[id]; !ok {
-			pipe := r.Fetch("pipeline", id, false)
-			visible[id] = allowed(r, pipe.Group, viewItems(r, pipe, "read")...)
+		if id := Str(row, "pipeline_id"); !wanted[id] {
+			wanted[id], ids = true, append(ids, id)
 		}
-		if visible[id] {
+	}
+	// Every pipeline behind these builds is read in one query.
+	pipes := map[string]Record{}
+	for _, v := range r.Candidates([]string{"pipeline"}, "id=ANY($2::text[])", ids) {
+		pipes[v.ID] = v
+	}
+	for _, id := range ids {
+		Visible(pipes[id].ID != "")
+	}
+	// Builds of one pipeline are judged by one decision about that pipeline.
+	ok := listing(r, rows, func(row M) string { return pipes[Str(row, "pipeline_id")].Group }, func(row M) []p.Item {
+		return viewItems(r, pipes[Str(row, "pipeline_id")], "read")
+	})
+	for i, row := range rows {
+		if ok[i] {
 			out = append(out, publicBuild(r, row, false))
 		}
 	}

@@ -159,13 +159,24 @@ func publicRelease(r *Request, row M, details bool) M {
 	return row
 }
 func releases(r *Request) any {
-	out := []M{}
-	for _, row := range r.Rows(`SELECT x.*,a.name application,e.name environment,coalesce(l.release_id=x.id,false) live
+	rows := r.Rows(`SELECT x.*,a.name application,e.name environment,coalesce(l.release_id=x.id,false) live
  FROM releases x JOIN records a ON a.id=x.application_id JOIN records e ON e.id=x.environment_id
  LEFT JOIN live_releases l ON l.application_id=a.id AND l.environment_id=e.id
- WHERE ($1='' OR x.state=$1) AND ($2='' OR x.application_id=$2) ORDER BY x.created_at DESC`, r.Query("state"), r.Query("application")) {
-		v := snapshot(row)
-		if allowed(r, v.Group, append(v.readers(r), r.Item("release", "read", Str(row, "id")))...) {
+ WHERE ($1='' OR x.state=$1) AND ($2='' OR x.application_id=$2) ORDER BY x.created_at DESC`, r.Query("state"), r.Query("application"))
+	type entry struct {
+		plan plan
+		id   string
+	}
+	entries := make([]entry, len(rows))
+	for i, row := range rows {
+		entries[i] = entry{snapshot(row), Str(row, "id")}
+	}
+	ok := listing(r, entries, func(e entry) string { return e.plan.Group }, func(e entry) []p.Item {
+		return append(e.plan.readers(r), r.Item("release", "read", e.id))
+	})
+	out := []M{}
+	for i, row := range rows {
+		if ok[i] {
 			out = append(out, publicRelease(r, row, false))
 		}
 	}

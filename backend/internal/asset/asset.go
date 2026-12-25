@@ -2,6 +2,7 @@ package asset
 
 import (
 	. "github.com/xuboboo/AIOps/backend/pkg/module"
+	p "github.com/xuboboo/AIOps/backend/pkg/platformv1"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
 	"net/netip"
 	"net/url"
@@ -97,22 +98,60 @@ func (a Asset) data() M {
 	}
 	return v
 }
-func visibleAsset(r *Request, v Record) Record {
-	if parent := Str(v.Data, "server_id"); parent != "" && len(r.Filter(r.Candidates([]string{"server"}, "id=$2", parent), "read")) == 0 {
-		delete(v.Data, "server_id")
+
+// readable reports whether the caller may read each of the named records, in
+// the group that owns it. One query and one authorization cover the whole list.
+func readable(r *Request, kinds, ids []string) map[string]bool {
+	seq := r.Candidates(kinds, "id=ANY($2::text[])", ids)
+	keys := make([]p.Item, len(seq))
+	for i, v := range seq {
+		keys[i] = r.Item(v.Kind, "read", v.ID)
 	}
-	return v
+	x := r.Index(keys)
+	out := make(map[string]bool, len(seq))
+	for _, v := range seq {
+		out[v.ID] = Owned(x[r.Item(v.Kind, "read", v.ID)], v.Group)
+	}
+	return out
+}
+
+// reveal hides the host of every asset whose host the caller may not read.
+func reveal(r *Request, seq []Record) []Record {
+	ids := []string{}
+	for _, v := range seq {
+		if id := Str(v.Data, "server_id"); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	ok := readable(r, []string{"server"}, ids)
+	for i, v := range seq {
+		if id := Str(v.Data, "server_id"); id != "" && !ok[id] {
+			delete(seq[i].Data, "server_id")
+		}
+	}
+	return seq
+}
+func visibleAsset(r *Request, v Record) Record { return reveal(r, []Record{v})[0] }
+
+// named lists the records a caller selected by identifier instead of by
+// paging. Without a selection every record is eligible.
+func named(r *Request) []string {
+	var ids []string
+	if raw := r.Query("ids"); raw != "" {
+		for _, id := range strings.Split(raw, ",") {
+			Require(IsID(id), "资源标识无效")
+			ids = append(ids, id)
+		}
+		Require(len(ids) <= 100, "一次最多按标识读取 100 条记录")
+	}
+	return ids
 }
 func matching(r *Request, kinds []string) []Record {
 	q := strings.ToLower(r.Query("q"))
 	seq := r.Candidates(kinds, `strpos(lower(name||' '||coalesce(data->>'address','')||' '||coalesce(data->>'tags','')), $2)>0
   AND ($3='' OR data->>'environment'=$3) AND ($4='' OR state=$4) AND ($5='' OR group_id=$5)
-  AND ($6='' OR kind=$6)`, q, r.Query("environment"), r.Query("state"), r.Query("group"), r.Query("kind"))
-	seq = r.Filter(seq, "read")
-	for i, v := range seq {
-		seq[i] = visibleAsset(r, v)
-	}
-	return seq
+  AND ($6='' OR kind=$6) AND ($7::text[] IS NULL OR id=ANY($7::text[]))`, q, r.Query("environment"), r.Query("state"), r.Query("group"), r.Query("kind"), named(r))
+	return reveal(r, r.Filter(seq, "read"))
 }
 func affected(r *Request, id string) bool {
 	return r.Exists(`SELECT 1 FROM usages WHERE resource_id=$1 UNION ALL SELECT 1 FROM records
@@ -157,11 +196,7 @@ func Configure(s *Server) {
 	s.API("GET", "resources/{id}/history", "resource.history", func(r *Request) any {
 		v := r.Get("", r.Resource, "read")
 		Visible(slices.Contains(baseKinds, v.Kind))
-		seq := r.History(v)
-		for i, rev := range seq {
-			seq[i] = visibleAsset(r, rev)
-		}
-		return r.Paginate(seq)
+		return r.Paginate(reveal(r, r.History(v)))
 	})
 	s.API("DELETE", "resources/{id}", "resource.delete", func(r *Request) any {
 		v := r.Get("", r.Resource, "delete")
