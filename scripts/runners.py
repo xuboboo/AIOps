@@ -1,7 +1,6 @@
 """D0 opt-in roles. Execution networks contain no database, gateway or other runner.
 Register and enable exact target UUIDs separately in System management after startup.
 """
-from pathlib import Path
 from catalog import ROOT
 
 # pool -> [identity, issuer module, (capability, exact target action)]

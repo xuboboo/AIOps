@@ -4,11 +4,9 @@ T00 escrows per-workload S3 and AMQP credentials in encrypted PostgreSQL rows.
 import base64
 import hashlib
 import json
-from pathlib import Path
 import secrets
 from shlex import quote
 import shutil
-import subprocess
 import time
 from bootstrap import private
 from catalog import ROOT
@@ -128,7 +126,9 @@ log.console.level = warning
     def link(source,destination,key):
         definitions['bindings'].append(dict(source=source,vhost='aiops',destination=destination,
                                               destination_type='queue',routing_key=key,arguments={} ))
-    exchange('dead');queue('dead');link('dead','dead','#')
+    exchange('dead')
+    queue('dead')
+    link('dead','dead','#')
     for name,cred in broker.items():
         salt=private(folder/(name+'.salt'),secrets.token_bytes(4))
         digest=salt+hashlib.sha256(salt+cred['password'].encode()).digest()
@@ -141,7 +141,8 @@ log.console.level = warning
             queue('task.'+POOLS[name])
             link('platform.v1','task.'+POOLS[name],POOLS[name])
         else:
-            queue('inbox.'+name);exchange(name+'.v1')
+            queue('inbox.'+name)
+            exchange(name+'.v1')
             write='^'+name+'[.]v1$'
         definitions['permissions'].append(dict(user=name,vhost='aiops',configure='^$',write=write,read=read))
     for src,dest,pattern in LINKS:
@@ -153,7 +154,8 @@ log.console.level = warning
                  './secrets/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro'],
         healthcheck={'test':['CMD','rabbitmq-diagnostics','-q','ping'],'interval':'20s','timeout':'8s','retries':6})
     for name in d.actors:
-        if name in STORE:config['services'][name]['networks'].append('storage')
+        if name in STORE:
+            config['services'][name]['networks'].append('storage')
         if (name in EVENTS or name in POOLS) and 'broker' not in config['services'][name]['networks']:
             config['services'][name]['networks'].append('broker')
 
@@ -202,7 +204,8 @@ def initialize(d):
             mc_shell(d,'\n'.join(script))
             break
         except RuntimeError:
-            if attempt==4:raise
+            if attempt==4:
+                raise
             time.sleep(2)
     d.compose('up','--wait','--wait-timeout','140','-d','rabbitmq')
     escrow(d)

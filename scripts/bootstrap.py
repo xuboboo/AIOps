@@ -1,6 +1,5 @@
 """D0 credentials. Persist outside source control, mount only a service's own files."""
 from datetime import datetime, timedelta, timezone
-import hashlib
 import ipaddress
 import os
 from pathlib import Path
