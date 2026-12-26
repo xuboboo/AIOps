@@ -23,6 +23,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, key []byte) *Server {
 	s.config.Probes(s.mux, nil)
 	s.identityRoutes()
 	s.inferenceRoutes()
+	s.modelCallRoutes()
 	s.adminRoutes()
 	s.accessRoutes()
 	s.messageRoutes()

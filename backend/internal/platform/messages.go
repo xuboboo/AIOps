@@ -99,15 +99,23 @@ func (s *Server) messageRoutes() {
 		}
 		c.Bind(&v)
 		Permit(validGroup(c, v.Group) && safeName.MatchString(v.Consumer))
-		return c.Rows(`WITH latest AS (SELECT DISTINCT ON (model_id) * FROM model_versions ORDER BY model_id,version DESC)
+		rows := c.Rows(`WITH latest AS (SELECT DISTINCT ON (model_id) * FROM model_versions ORDER BY model_id,version DESC)
   SELECT m.model_id,m.version,m.name,m.kind,m.max_context,m.max_output,m.input_price,m.output_price,
-   co.healthy AND co.tested_version=k.version AS healthy
+   co.healthy AND co.tested_version=k.version AS healthy,t.host,t.port
   FROM latest m JOIN connections co ON co.id=m.connection_id JOIN connection_target t ON t.id=co.target_id
   JOIN credentials k ON k.id=t.credential_id JOIN connection_refs x ON x.connection_id=co.id
   JOIN effective_access a ON a.resource_id=co.id AND a.resource_type='connection'
   WHERE m.enabled AND co.category='model' AND co.enabled AND t.enabled AND t.provider='model'
     AND k.group_id=$1 AND k.revoked_at IS NULL AND k.expires_at>now() AND x.consumer=$2 AND a.group_id=$1
     AND a.user_id=$3 AND a.permission=$4 ORDER BY m.name`, v.Group, c.Peer+"/"+v.Consumer, c.Subject, c.Peer+".connection.use")
+		// Whether a target is the deployment's own inference server decides what
+		// an investigation may send it. The address itself stays here.
+		for _, row := range rows {
+			row["local"] = localModel(row["host"].(string), int(row["port"].(int32)))
+			delete(row, "host")
+			delete(row, "port")
+		}
+		return rows
 	})
 }
 

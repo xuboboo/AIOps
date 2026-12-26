@@ -58,7 +58,7 @@ func settings(r *Request) any {
 		cfg, rev := policy(r, g)
 		var models []M
 		r.Platform("models/options", M{"group_id": g, "consumer": g}, &models)
-		return M{"policy": cfg, "revision": rev, "models": models, "external_allowed": false, "mode": "read_only",
+		return M{"policy": cfg, "revision": rev, "models": models, "external_allowed": false, "local_allowed": true, "mode": "read_only",
 			"history": r.Rows("SELECT revision,actor,at FROM policies WHERE group_id=$1 ORDER BY revision DESC", g)}
 	}
 	groupAccess(r, g, "configure")
@@ -76,8 +76,7 @@ func settings(r *Request) any {
 		cfg = As[Policy](r.One("SELECT body FROM policies WHERE group_id=$1 AND revision=$2", g, v.Rollback)["body"])
 		r.Action = "policy.rollback"
 	}
-	Require(cfg.MaxTargets > 0 && cfg.MaxTargets <= r.S.Config.Current().Budget && cfg.MaxQueries >= 4 && cfg.MaxQueries <= 64 && cfg.Minutes >= 1 && cfg.Minutes <= 720 && cfg.Timeout > 1 && cfg.Timeout <= 25 && cfg.Retention >= 1 && cfg.Retention <= 365 && len(cfg.Thresholds) < 64, "调查预算、窗口或保留期无效")
-	Require(OneOf(cfg.Trust, "M0", "M1", "M2", "M3") && cfg.MaxModels == 0, "未放行模型外发，允许调用次数须为 0")
+	Require(cfg.MaxTargets > 0 && cfg.MaxTargets <= r.S.Config.Current().Budget && cfg.MaxQueries >= 4 && cfg.MaxQueries <= 64 && cfg.Minutes >= 1 && cfg.Minutes <= 720 && cfg.Timeout > 1 && cfg.Timeout <= 25 && cfg.Retention >= 1 && cfg.Retention <= 365 && cfg.MaxModels >= 0 && cfg.MaxModels <= 3 && len(cfg.Thresholds) < 64, "调查预算、窗口或保留期无效")
 	for key, entry := range cfg.Thresholds {
 		Require(metricRE.MatchString(key) && entry.Value >= 0, "阈值配置无效")
 	}
@@ -87,11 +86,16 @@ func settings(r *Request) any {
 		ok := false
 		for _, o := range choices {
 			if o["model_id"] == cfg.Model && int(o["version"].(float64)) == cfg.Version && o["healthy"] == true {
-				ok = true
+				ok = o["local"] == true
 			}
 		}
-		Permit(ok)
+		// An investigation may only ever reach the deployment's own inference
+		// server. The level records what the platform confirmed about the endpoint.
+		Require(ok, "只能选择当前可用的本机推理模型，外部模型未放行")
+		Require(cfg.MaxModels >= 1, "启用本机模型时，每次调查的调用额度须为 1 到 3")
+		cfg.Trust = "M3"
 	} else {
+		Require(cfg.MaxModels == 0, "未选择模型时调用额度须为 0")
 		cfg.Version = 0
 		cfg.Trust = "M0"
 	}

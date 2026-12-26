@@ -5,6 +5,7 @@ package guard
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -100,6 +101,12 @@ type SafeRequest struct {
 var aliasRE = regexp.MustCompile(`^R[1-9][0-9]{0,2}$`)
 var refRE = regexp.MustCompile(`^E[1-9][0-9]{0,3}$`)
 
+// Eligible is whether one piece of evidence may enter a safe request at all:
+// an alias of a resource, the identifier of the evidence, and nothing else.
+func Eligible(f Fact) bool {
+	return aliasRE.MatchString(f.Alias) && refRE.MatchString(f.Evidence) && OneOf(f.Source, "T02", "T05") && OneOf(f.Kind, "metric", "alert") && OneOf(f.Direction, "high", "low", "unknown", "recovered")
+}
+
 func Final(raw []byte) bool {
 	if len(raw) > 8192 || len(Classify(string(raw))) != 0 {
 		return false
@@ -111,7 +118,7 @@ func Final(raw []byte) bool {
 		return false
 	}
 	for _, f := range v.Facts {
-		if !aliasRE.MatchString(f.Alias) || !refRE.MatchString(f.Evidence) || !OneOf(f.Source, "T02", "T05") || !OneOf(f.Kind, "metric", "alert") || !OneOf(f.Direction, "high", "low", "unknown", "recovered") {
+		if !Eligible(f) {
 			return false
 		}
 	}
@@ -137,4 +144,25 @@ func Output(raw []byte, known map[string]bool) bool {
 		}
 	}
 	return true
+}
+
+// Interpret reads a model's answer as one of the predetermined readings of the
+// frozen fact set. Words around the object are tolerated; a second object, an
+// unknown field, an invented citation or sensitive text refuses the whole answer.
+func Interpret(raw []byte, known map[string]bool) (code string, evidence []string, ok bool) {
+	text := strings.TrimSpace(string(raw))
+	start, end := strings.Index(text, "{"), strings.LastIndex(text, "}")
+	if len(text) > 4096 || start < 0 || end < start {
+		return "", nil, false
+	}
+	var out struct {
+		Code     string   `json:"code"`
+		Evidence []string `json:"evidence"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(text[start : end+1]))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&out) != nil || decoder.Decode(new(any)) != io.EOF || !Output(JSON(out), known) {
+		return "", nil, false
+	}
+	return out.Code, out.Evidence, true
 }

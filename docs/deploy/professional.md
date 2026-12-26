@@ -40,7 +40,7 @@ Langfuse 目标需提供 `/api/public/health` 和 [Metrics API](https://langfuse
 
 首次下载 [Qwen2.5 0.5B Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) 并校验 SHA-256。脚本使用固定摘要的 llama.cpp 容器，通过独立内部网络 `10.238.177.0/28` 与演示平台通信，不发布主机端口。若该网段冲突应先分配独立网段。升级重建平台容器后重新运行命令。已有默认模型时不会切换默认选项。
 
-打开[连接管理](https://localhost:18443/connections)测试「本地 Qwen 0.5B」。在知识库搜索 CPU 后展开「依据搜索结果提问」，或在智能运维记录点击复查，展开「模型辅助解读」。核对发送内容再确认。小模型用于验证调用链和界面，不保证诊断正确性。可执行 `docker stop aiops-demo-qwen` 释放内存并验证离线回退。其他接入方式见[模型配置](../models.md)。
+打开[连接管理](https://localhost:18443/connections)测试「本地 Qwen 0.5B」。在知识库搜索 CPU 后展开「依据搜索结果提问」，或在智能运维记录点击复查，展开「模型辅助解读」。这两处使用管理员自己的推理配置。业务组要让自己的成员请求解读，按[模型配置](../models.md)把本机模型登记为连接后，在「AI 设置」选择它；记录页随之显示「本机模型辅助解读」，发送的是代号化的事实清单。核对发送内容再确认。小模型用于验证调用链和界面，不保证诊断正确性。可执行 `docker stop aiops-demo-qwen` 释放内存并验证离线回退。其他接入方式见[模型配置](../models.md)。
 
 ## 本机验收记录
 

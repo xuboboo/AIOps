@@ -96,10 +96,11 @@ func analyze(r *Request) any {
 	if len(candidates) == 0 && !(run.mode == "job" && len(run.facts) == 1 && run.facts[0].State == "succeeded") {
 		status = "insufficient"
 	}
-	if cfg.Model != "" {
+	// A policy that names a model without a budget predates model readings.
+	if cfg.Model != "" && cfg.MaxModels == 0 {
 		status = "degraded"
 		reason = "model_blocked"
-		run.gap("当前策略未批准模型外发，保留本地规则分析")
+		run.gap("策略引用了模型但没有调用额度，保留本地规则分析")
 	}
 	if run.queries >= cfg.MaxQueries || ctx.Err() != nil {
 		status = "degraded"
@@ -160,6 +161,7 @@ func detail(r *Request) any {
 	}
 	row["feedback"] = r.Rows("SELECT helpful,category,suggestion,at FROM feedback WHERE analysis_id=$1 AND subject=$2", r.Resource, r.Subject)
 	row["spans"] = r.Rows("SELECT name,started_at,duration_ms,attrs FROM protected_spans WHERE trace_id=$1 ORDER BY started_at", row["trace_id"])
+	row["assist"] = assist(r, row)
 	return row
 }
 func conversation(r *Request) any {
@@ -215,6 +217,7 @@ func Configure(s *Server) {
 	s.API("POST", "runs", "investigation.start", analyze)
 	s.API("GET", "runs", "investigation.list", list)
 	s.API("GET", "runs/{id}", "investigation.read", detail)
+	s.API("POST", "runs/{id}/interpret", "investigation.interpret", interpret)
 	s.API("PUT", "runs/{id}/feedback", "investigation.feedback", feedback)
 	s.API("PUT", "conversations/{id}", "conversation.rename", conversation)
 	s.API("DELETE", "conversations/{id}", "conversation.delete", conversation)

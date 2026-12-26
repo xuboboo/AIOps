@@ -14,7 +14,8 @@ const config=ref<Row>(),stats=ref<Row>(),preview=ref<Row>(),reports=ref<Row[]>([
 const url=()=>root+'settings?group='+group.value
 const metrics:Row={requests:'保留期内的调查',insufficient:'证据不足',degraded:'降级返回',blocked:'模型阻断',median_ms:'耗时中位数（ms）',p95_ms:'P95 耗时（ms）'}
 const cases:Row={known:'已知异常',normal:'正常负载',insufficient:'数据不足',isolation:'授权隔离',late:'迟到数据',reopen:'故障复发'}
-const fields=[['minutes','调查窗口（分钟）',1,720],['max_targets','目标上限',1,100],['max_queries','来源查询预算',4,64],['timeout_seconds','超时（秒）',2,25],['retention_days','保留天数',1,365]] as const
+const fields=[['minutes','调查窗口（分钟）',1,720],['max_targets','目标上限',1,100],['max_queries','来源查询预算',4,64],['timeout_seconds','超时（秒）',2,25],['retention_days','保留天数',1,365],['max_models','模型解读额度（每次调查）',0,3]] as const
+const localModels=computed(()=>(config.value?.models||[]).filter((m:Row)=>m.local))
 async function load(){
  if(!group.value)return
  busy.value=true
@@ -58,7 +59,7 @@ onMounted(()=>{group.value=groups.value[0]?.id||'';load()})
 </PageHeader>
 <Empty v-if="!groups.length||error" :error="error" title="没有可管理的工作组"/>
 <div v-else class="stack">
- <p class="notice"><ShieldCheck/> 当前仅允许本地规则分析。模型和外部追踪导出均未放行，选择模型引用不会开启调用。</p>
+ <p class="notice"><ShieldCheck/> 外部模型与外部追踪导出仍未放行。可在下方选择本机推理模型并设置解读额度；调查记录页会把事实清单（不含名称、地址和取值）发给本机模型。</p>
  <template v-if="stats">
   <div class="readouts"><section class="card pad" v-for="(label,k) in metrics" :key="k">
    <small>{{label}}</small><h2>{{stats[k]===null?'—':Number(stats[k].toFixed(2))}}</h2>
@@ -75,8 +76,9 @@ onMounted(()=>{group.value=groups.value[0]?.id||'';load()})
    <div class="block-head"><h2>调查策略</h2><span class="tag">V{{config.revision}}</span></div>
    <fieldset class="fields" :disabled="busy||!allowed('configure')">
     <label v-for="[k,label,min,max] in fields" :key="k">{{label}}<input type="number" v-model.number="config.policy[k]" required :min="min" :max="max"></label>
-    <label>模型引用<select v-model="config.policy.model_id"><option value="">不设置</option>
-     <option v-for="m in config.models" :key="m.model_id" :value="m.model_id" :disabled="!m.healthy">{{m.name}} V{{m.version}}</option></select></label>
+    <label>模型引用（仅本机推理）<select v-model="config.policy.model_id"><option value="">不设置</option>
+     <option v-if="!localModels.length" disabled>尚未登记本机推理模型</option>
+     <option v-for="m in localModels" :key="m.model_id" :value="m.model_id" :disabled="!m.healthy">{{m.name}} V{{m.version}} · 本机</option></select></label>
    </fieldset>
    <details><summary>历史不足时的兜底阈值</summary>
     <fieldset class="fields" :disabled="busy||!allowed('configure')">

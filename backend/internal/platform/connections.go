@@ -37,6 +37,11 @@ func (s *Server) probe(c *C, t target, size bool) (bool, int64) {
 func (s *Server) probeWithStatus(c *C, t target, size bool, status M) (bool, int64) {
 	ctx, cancel := context.WithTimeout(c, 5*time.Second)
 	defer cancel()
+	if t.Provider == "model" && localModel(t.Host, t.Port) {
+		secret := s.open(t.Credential, t.Cipher)
+		defer clear(secret)
+		return probeLocalModel(ctx, t, string(secret))
+	}
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM([]byte(t.CA)) {
 		return false, 0
