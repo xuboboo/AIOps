@@ -43,7 +43,7 @@ def helpers(action):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "action", choices=["up", "seed", "start", "stop", "refresh", "verify"]
+        "action", choices=["up", "seed", "start", "stop", "refresh", "verify", "rotate"]
     )
     command = parser.parse_args().action
     d = Deployment(PROJECT)
@@ -77,6 +77,11 @@ def main():
     client.DEPLOY = d
     client.STORE = d.where / "secrets"
     client.BASE = f"https://127.0.0.1:{PORT}"
+    if command == "rotate":
+        from demo_rotate import rotate
+
+        rotate()
+        return
     if command == "verify":
         from browser_demo import verify
 

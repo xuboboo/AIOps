@@ -51,11 +51,13 @@ python -m venv .venv
 ```powershell
 .\.venv\Scripts\python.exe scripts/demo.py verify
 .\.venv\Scripts\python.exe scripts/demo.py refresh
+.\.venv\Scripts\python.exe scripts/demo.py rotate
 .\.venv\Scripts\python.exe scripts/demo.py stop
 .\.venv\Scripts\python.exe scripts/demo.py start
 ```
 
 - `verify` 使用本机 Chrome 逐页检查 37 个菜单和知识搜索，截图存放在 `.local/aiops-demo/browser`。只在演示环境中使用。
 - `refresh` 补充当前时段的合成指标并新建一次离线分析。图表时间窗滚动后可以用它补充样本。`start` 恢复已停止的演示实例并刷新指标。
+- `rotate` 通过产品接口把全部演示凭据登记为同名新版本（有效期 1 天），同步更新合成 Prometheus、Git 镜像和三个 SSH 目标，重新登记主机证明，续期堡垒机策略时段，按新的证明重建交付环境并重新演练告警来源；不改动已有审批、分析和审计。请在无执行中任务时运行。
 - `stop` 停止演示服务及隔离目标，保留命名卷和场景进度。`seed` 可继续因网络等原因中断的初始化，已记录的步骤会跳过。不要把状态文件复制到其他部署。
-- 受控目标和演示连接的短期授权约一天后过期，不自动延长。审批和历史记录保留在库内，监控样本使用临时存储。过期后重新操作需要核验目标并轮换相关凭据。凭据过期期间 `verify` 会报告监控趋势接口异常，轮换监控连接的凭据并执行 `refresh` 后恢复。合成 Prometheus 不能用 `docker restart` 重启：内存数据目录的权限不会恢复，容器启动失败，需要按原参数重新创建。
+- 受控目标和演示连接的短期授权约一天后过期，不自动延长。审批和历史记录保留在库内，监控样本使用临时存储。过期后运行 `demo.py rotate` 轮换全部演示凭据并重新核验目标，再执行 `demo.py refresh` 补充样本；凭据过期期间 `verify` 会报告监控趋势接口异常。合成 Prometheus 不能用 `docker restart` 重启：内存数据目录的权限不会恢复，容器启动失败，需要按原参数重新创建（`rotate` 会重建，之后由 `refresh` 补充样本）。轮换 SSH CA 会递增主机证明代数，交付环境保存的是创建时的端点快照；`rotate` 会用同一主机和账号新建交付环境，已有环境不再用于新的发布。
