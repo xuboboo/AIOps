@@ -31,12 +31,12 @@ def helpers(action):
         "-a",
         "--format",
         "{{.Names}}",
-        "--filter",
-        "label=aiops.scenario=aiops-demo",
         quiet=True,
     )
     for name in names.splitlines():
-        if re.fullmatch(r"aiops-demo-(?:sshd|repo|prom)-[0-9a-f-]{8,12}", name):
+        if re.fullmatch(
+            r"aiops-demo-(?:sshd|repo|prom)-[0-9a-f-]{8,12}|aiops-demo-qwen", name
+        ):
             run("docker", action, name, quiet=True)
 
 
@@ -77,6 +77,10 @@ def main():
     client.DEPLOY = d
     client.STORE = d.where / "secrets"
     client.BASE = f"https://127.0.0.1:{PORT}"
+    if command == "start":
+        from demo_rotate import ensure_prometheus
+
+        ensure_prometheus()
     if command == "rotate":
         from demo_rotate import rotate
 

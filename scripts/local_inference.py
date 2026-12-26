@@ -54,6 +54,8 @@ def main():
             "-d",
             "--name",
             MODEL,
+            "--label",
+            "aiops.scenario=aiops-demo",
             "--network",
             NETWORK,
             "--network-alias",

@@ -42,7 +42,7 @@ $py = ".\.venv\Scripts\python.exe"
 ```
 
 - `up` 默认构建全部选中服务，重复运行校验迁移校验和与清单版本。`--rebuild` 只构建点名的镜像和缺失项。修改前端需要包含 `gateway`。升级前留存项目的 `images.lock.json`，其中记录二进制摘要和本地镜像内容 ID。
-- `stop`、`start` 保留容器及卷，`down` 移除容器与网络并保留命名卷。重建须同时保留对应 `.local/<项目名>/secrets`。只恢复数据库无法解开凭据。
+- 一台开发机只保留一套常驻实例。验收到此为止时执行 `d0.py down --project aiops-check`（不带 `-v`），移除已退出的容器和网络并保留三份命名卷；演示结束用 `demo.py stop` 停止演示服务、隔离目标、Qwen 与 Git 镜像。需要演示时再 `demo.py start`。不要同时让主实例、演示和验收三套完整栈常驻。
 - `.local/<项目名>/compose.json` 是机器生成的 Compose 清单。通过 `docker compose --project-name aiops -f .local/aiops/compose.json ps` 可独立核对。避免将包含敏感配置的完整检查输出粘贴到工单。
 - 仅提供核心时无需 RabbitMQ 或 MinIO。知识、附件、制品、会话录像使用按业务隔离的桶。队列分业务和执行池授权。账号、服务证书、任务票据和操作权限分开校验。
 - 运维检查、发布与堡垒机仅允许已登记主机证明、强制受限指令的隔离目标。在「资产与配置 → 账号关联 → 主机证明」登记并续期，或使用 [attest.py](../../scripts/attest.py)；两者走同一接口，地址、端口和区域取自服务器档案。登记前仍须在目标机上核对指纹和强制命令限制，参考 [测试主机](../../tests/sshd)。构建节点内置 Go 1.26.12 工具链。容器构建使用独立的 [宿主构建桥](../../backend/cmd/build-bridge/main.go)，默认不启动，不向业务容器挂载 Docker 套接字。该桥可调用本机 Docker，仅限可信的隔离开发机。

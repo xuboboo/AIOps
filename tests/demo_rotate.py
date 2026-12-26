@@ -263,26 +263,13 @@ def _rotate_alert(a, state, days):
     print("告警来源令牌已轮换并重新演练：", row["name"], "→ v" + str(row["version"] + 1), flush=True)
 
 
-def _rotate_monitoring(a, state, days):
-    import bcrypt
-    import yaml
+def _run_prometheus(container, label, folder):
+    """Recreate the synthetic Prometheus exactly as the fixture created it."""
     from bootstrap import cert
     from prom_fixture import BINARY
 
-    container, connection = state["prom"]
-    label = container.removeprefix(DEPLOY.name + "-")
-    folder = STORE / label
-    web = folder / "web.yml"
-    config = yaml.safe_load(web.read_text(encoding="utf-8"))
-    row = _credential_of_connection(a, connection)
-    secret = password()
-    config["basic_auth_users"] = {
-        "observer": bcrypt.hashpw(secret.encode(), bcrypt.gensalt(10)).decode()
-    }
-    web.write_text(yaml.safe_dump(config), encoding="utf-8")
-    # As documented in the quickstart, docker restart does not restore the
-    # non-root Prometheus's tmpfs permissions.  Recreate it exactly as the
-    # fixture created it, then install the matching vault credential.
+    # docker stop/start or restart does not restore the non-root
+    # Prometheus's tmpfs permissions; recreate the container instead.
     subprocess.run(["docker", "rm", "-f", container], check=False, capture_output=True)
     ca, key = cert(STORE, "ca")
     cert(STORE, label, ca, key)
@@ -309,6 +296,53 @@ def _rotate_monitoring(a, state, days):
     if state_name != "running":
         raise RuntimeError("合成 Prometheus 未启动")
     time.sleep(3)
+
+
+def ensure_prometheus():
+    """Bring the demo's synthetic Prometheus back after demo.py start.
+
+    A stopped container gets a fresh /tsdb tmpfs that uid 65534 cannot
+    write, so it exits again. The store is ephemeral by design: recreate
+    the container with the existing files and let demo.py refresh add
+    samples. This does not change any credential."""
+    if DEPLOY.name != "aiops-demo" or BASE != "https://127.0.0.1:18443":
+        raise RuntimeError("Only the isolated local demo is supported")
+    state = json.loads(STATE.read_text(encoding="utf-8"))
+    a = admin()
+    container, connection = state["prom"]
+    label = container.removeprefix(DEPLOY.name + "-")
+    folder = STORE / label
+    status = subprocess.run(
+        ["docker", "inspect", container, "--format", "{{.State.Status}}"],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    if status == "running":
+        try:
+            _wait_healthy(a, connection, seconds=5)
+            return
+        except RuntimeError:
+            pass
+    _run_prometheus(container, label, folder)
+    _wait_healthy(a, connection)
+    print("合成 Prometheus 已按原参数重建。", flush=True)
+
+
+def _rotate_monitoring(a, state, days):
+    import bcrypt
+    import yaml
+
+    container, connection = state["prom"]
+    label = container.removeprefix(DEPLOY.name + "-")
+    folder = STORE / label
+    web = folder / "web.yml"
+    config = yaml.safe_load(web.read_text(encoding="utf-8"))
+    row = _credential_of_connection(a, connection)
+    secret = password()
+    config["basic_auth_users"] = {
+        "observer": bcrypt.hashpw(secret.encode(), bcrypt.gensalt(10)).decode()
+    }
+    web.write_text(yaml.safe_dump(config), encoding="utf-8")
+    _run_prometheus(container, label, folder)
     _renew(a, row, secret, days)
     _wait_healthy(a, connection)
     print("监控连接凭据已轮换：", row["name"], "→ v" + str(row["version"] + 1), flush=True)

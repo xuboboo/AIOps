@@ -256,3 +256,33 @@ D0 `aiops-check`，2026-12-26 UTC，基线 `80e8eb4` 加本轮工作区改动。
 2. 轮换脚本初版读错了主机证明响应里 `server` 的位置，告警来源又用了不存在的单条读取接口（405）；修正后重跑。轮换是登记新版本，开发期间的这些重跑只让版本号更高。
 3. 清理了 `scripts/` 下既有的 9 条 Ruff 提示（未使用的 import、一行多语句）：`ruff check scripts tests/demo_rotate.py` 全部通过。
 4. 本轮执行 `go test ./...` 全部包通过，`go vet ./...` 无输出，前端 `npm run type-check` 与 `npm test`（2 项）通过。`gofmt -l` 仍列出一行未改动的既有文件 `tests/redeliver/main.go`，本轮未动它。
+## 清理重复容器并审计 100 次
+
+2026-12-26 UTC，决定只让主实例（443）常驻：停掉演示（18443），移除已经退出的验收实例（14443）容器，清理测试留下的匿名卷和构建缓存。所有命名卷、`.local` 配置、备份与镜像都保留。
+
+| 项目 | 清理前 | 清理后 |
+|---|---:|---:|
+| 容器总数 / 运行中 | 62 / 42 | 44 / 18 |
+| `aiops` 主实例 | 18 运行 | 18 运行 |
+| `aiops-demo` | 24 运行 | 24 已停止（`demo.py stop`） |
+| `aiops-check` | 18 已停止 | 0（`d0.py down`），3 个命名卷仍在 |
+| 匿名卷 | 344 | 5 |
+| 网络 | 33 | 24 |
+| BuildKit 缓存 | 908 条、30.9 GB | 0 |
+| 运行容器内存 | 约 1475 MiB | 约 402 MiB |
+
+具体操作：
+
+- `scripts/d0.py down --project aiops-check --port 14443` 移除了 18 个已退出容器和 9 个 `aiops-check_*` 网络。`aiops-check_database`、`aiops-check_messages`、`aiops-check_objects` 三个命名卷以及 `compose.json`、`images.lock.json`、`secrets` 都还在。
+- 匿名卷按 Docker 的 dangling 标记和每个卷的 `CreatedAt` 逐个核对：移除 339 个创建于 2026-12-22 以后、无任何容器挂载的匿名卷；保留 2026-11-25 的 1 个无关旧卷，以及仍被已停止的 SSH 目标和 Prometheus 引用的 4 个。启停冒烟后清理了旧 Prometheus 留下的 1 个匿名卷。最终 15 个卷 = 9 个 aiops 命名卷 + 5 个匿名卷 + 1 个其他命名卷。
+- `docker builder prune -af` 清掉 908 条、30.9 GB 构建缓存；镜像未动，仍是 174 个、9.4 GB（有 3.275 GB 标为可回收），保留回滚和重建材料。
+- 最终只有主实例的 18 个容器在运行，18443 和 14443 不再监听，运行容器内存约 402 MiB。
+
+### 启停时发现并修复的问题
+
+1. `demo.py stop` 的 helper 原来只匹配 sshd、repo、prom，没有包含 Qwen：停止演示后 `aiops-demo-qwen` 仍在运行（约 583 MiB）。现在从全部容器名中同时匹配 `aiops-demo-qwen`，`stop` 会停它、`start` 会启动它；`scripts/local_inference.py` 新建 Qwen 容器时也加上 `aiops.scenario=aiops-demo` 标签。
+2. `demo.py start` 用 `docker start` 恢复合成 Prometheus 时，新挂载的 `/tsdb` tmpfs 不属于运行用户 65534，容器以退出码 1 退出；随后推送样本返回 503 `platform.request.transport`（请求 `0f483fef-b51b-4728-a37e-6d9de7af5fbf`），与 `docker restart` 是同一个问题。现在 `demo.py start` 调用 `ensure_prometheus()`：连接已经健康就不动它，否则按原参数重建 Prometheus 并等连接测试通过；`rotate` 复用同一个 `_run_prometheus`。重建后 `demo.py start` 输出「合成 Prometheus 已按原参数重建。可观测性 · Prometheus 读回 24 个测试指标点…」，`demo.py verify` 再次得到 37 个页面、397 个接口响应、0 个异常；再次 `demo.py stop` 后 18443 不监听、Qwen 已退出。
+
+### 100 次审计
+
+清理完成并提交后，对最终状态连续检查 100 轮，全部通过（日志在 `.local/audit-100.log`）。每轮核对：容器 44 个（18 运行、26 已退出），只有主实例在运行；没有 `aiops-check` 容器或网络；9 个 aiops 命名卷齐全、匿名卷 5 个；网络 24 个；BuildKit 缓存为空；443 可连接并能用 admin 登录；18443 和 14443 不监听；没有 unhealthy 容器；git 工作区干净、`HEAD` 与本地 `main` 一致。100/100 通过后才推送分支并快进合并 `main`。
