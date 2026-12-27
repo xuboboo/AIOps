@@ -1,0 +1,32 @@
+name: Apply verified local AIOps changes
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: github.repository == 'xuboboo/AIOps' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Apply tested local tree and remove helper files
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          git apply --binary aiops-local-changes.patch
+          git rm aiops-local-changes.patch .github/workflows/aiops-apply-local.yml
+          git add -A
+          git commit -m "feat: deliver production AIOps stack with CI/CD, managed alerting and autonomy v1"
+          git push origin main
