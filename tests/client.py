@@ -21,11 +21,9 @@ API = "/api/v1/"
 
 
 def fixture_options():
-    if DEPLOY.name=='aiops-demo':
-        return ['--label','aiops.scenario=aiops-demo']
     if DEPLOY.name=='aiops-check':
         return ['--rm']
-    raise RuntimeError('Only isolated demo or acceptance systems are supported')
+    raise RuntimeError('Only the isolated acceptance project (aiops-check) is supported')
 
 
 def uid():
@@ -49,6 +47,7 @@ class Client:
 
     def login(self,user,pwd):
         data = self.post('auth/login',{'username':user,'password':pwd})
+        self.login_data = data
         self.token = data['access_token']
         self.session = data['session_id']
         self.user = data['user_id']
@@ -91,7 +90,15 @@ class Client:
 
 
 def admin():
-    return Client('admin',(STORE/'install/admin-password').read_text().strip())
+    secret = STORE/'install/admin-password'
+    old = secret.read_text().strip()
+    a = Client('admin', old)
+    if a.login_data.get('must_change_password'):
+        new = password()
+        a.put('me/password', {'current': old, 'password': new})
+        secret.write_text(new, encoding='utf-8')
+        a = Client('admin', new)
+    return a
 
 
 def create_user(a,groups,display='集成用户'):

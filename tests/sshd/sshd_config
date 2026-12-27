@@ -9,16 +9,16 @@ PasswordAuthentication no
 PermitEmptyPasswords no
 KbdInteractiveAuthentication no
 PermitRootLogin no
-AllowUsers reporter viewer publisher exchange
+AllowUsers reporter viewer publisher exchange operator
 PermitUserEnvironment no
 PermitUserRC no
-PermitTTY no
+PermitTTY yes
 DisableForwarding yes
 AllowAgentForwarding no
 X11Forwarding no
 MaxAuthTries 2
-MaxSessions 1
-LogLevel VERBOSE
+MaxSessions 8
+LogLevel DEBUG1
 Subsystem sftp internal-sftp
 Match User reporter,viewer
     ForceCommand /usr/local/bin/inspect

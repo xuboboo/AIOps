@@ -176,7 +176,11 @@ func busy(r *Request, ids []string) map[string]bool {
 	return out
 }
 func buildItems(r *Request, pipe Record, repo Record) []p.Item {
-	return append(viewItems(r, pipe, "build"), r.Item("project", "build", Str(pipe.Data, "project_id")), r.Item("connection", "use", Str(repo.Data, "connection_id")))
+	items := append(viewItems(r, pipe, "build"), r.Item("project", "build", Str(pipe.Data, "project_id")))
+	if connection := Str(repo.Data, "connection_id"); connection != "" {
+		items = append(items, r.Item("connection", "use", connection))
+	}
+	return items
 }
 func configureTrigger(r *Request) any {
 	var in struct {

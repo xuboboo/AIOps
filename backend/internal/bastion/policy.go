@@ -4,24 +4,29 @@ import (
 	. "github.com/xuboboo/AIOps/backend/pkg/module"
 	p "github.com/xuboboo/AIOps/backend/pkg/platformv1"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
+	"path"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type Policy struct {
-	Server     string    `json:"server_id"`
-	Account    string    `json:"account_id"`
-	Mode       string    `json:"mode"`
-	Starts     time.Time `json:"starts_at"`
-	Ends       time.Time `json:"ends_at"`
-	Duration   int       `json:"max_seconds"`
-	Idle       int       `json:"idle_seconds"`
-	Operations []string  `json:"operations"`
-	Recording  bool      `json:"recording"`
-	Days       int       `json:"retention_days"`
-	Ticket     bool      `json:"require_ticket"`
-	Parallel   bool      `json:"allow_parallel"`
+	Server       string    `json:"server_id"`
+	Account      string    `json:"account_id"`
+	Mode         string    `json:"mode"`
+	Starts       time.Time `json:"starts_at"`
+	Ends         time.Time `json:"ends_at"`
+	Duration     int       `json:"max_seconds"`
+	Idle         int       `json:"idle_seconds"`
+	Operations   []string  `json:"operations"`
+	FileRoot     string    `json:"file_root,omitempty"`
+	DenyCommands []string  `json:"deny_commands,omitempty"`
+	Recording    bool      `json:"recording"`
+	Days         int       `json:"retention_days"`
+	Ticket       bool      `json:"require_ticket"`
+	Parallel     bool      `json:"allow_parallel"`
 }
 
 func require(r *Request, group string, items ...p.Item) {
@@ -64,11 +69,54 @@ func subset(ops, max []string) bool {
 }
 func (v Policy) valid() bool {
 	valid := []string{"connect", "command"}
-	if v.Mode == "files" {
+	switch v.Mode {
+	case "files":
 		valid = []string{"connect", "list", "upload", "download"}
+	case "ssh":
+		valid = []string{"connect", "command", "list", "upload", "download"}
 	}
-	return OneOf(v.Mode, "readonly", "files") && subset(v.Operations, valid) && v.Duration >= 5 && v.Duration <= 3600 && v.Idle >= 3 && v.Idle <= v.Duration &&
-		v.Days >= 1 && v.Days <= 365 && !v.Starts.IsZero() && v.Ends.After(v.Starts) && v.Ends.Sub(v.Starts) <= 365*24*time.Hour
+	if !OneOf(v.Mode, "readonly", "files", "ssh") || !subset(v.Operations, valid) ||
+		v.Duration < 5 || v.Duration > 86400 || v.Idle < 3 || v.Idle > v.Duration ||
+		v.Days < 1 || v.Days > 365 || v.Starts.IsZero() || !v.Ends.After(v.Starts) || v.Ends.Sub(v.Starts) > 365*24*time.Hour {
+		return false
+	}
+	if len(v.DenyCommands) > 32 {
+		return false
+	}
+	for _, pattern := range v.DenyCommands {
+		if len(pattern) == 0 || len(pattern) > 256 {
+			return false
+		}
+		if _, err := regexp.Compile(pattern); err != nil {
+			return false
+		}
+	}
+	if v.Mode == "ssh" {
+		if !slices.Contains(v.Operations, "command") {
+			return false
+		}
+		root := v.FileRoot
+		if root == "" {
+			root = "/"
+		}
+		if len(root) > 1024 || !strings.HasPrefix(root, "/") || path.Clean(root) != root || strings.ContainsAny(root, "\x00\r\n") {
+			return false
+		}
+		// An interactive shell may write anywhere its account can. Its complete
+		// terminal stream therefore has to be recoverable from audit storage.
+		return v.Recording
+	}
+	return v.Duration >= 5 && v.Duration <= 3600 && v.Idle >= 3 && v.Idle <= v.Duration
+}
+
+func (v Policy) commandAllowed(command string) (bool, string) {
+	for i, pattern := range v.DenyCommands {
+		re, err := regexp.Compile(pattern)
+		if err != nil || re.MatchString(command) {
+			return false, "命令命中策略禁止规则 #" + strconv.Itoa(i+1)
+		}
+	}
+	return true, ""
 }
 func (v Policy) items(r *Request, policy string, ops ...string) []p.Item {
 	items := []p.Item{r.Item("policy", "read", policy), r.Item("server", "read", v.Server), r.Item("account", "read", v.Account)}
@@ -91,14 +139,23 @@ func (v Policy) linked(host, account Record) bool {
 		slices.Contains(Strings(account.Data, "purposes"), "bastion")
 }
 
-// controlled is whether the host is an active test host with an active account.
-func controlled(host, account Record) bool {
-	return host.State == "active" && account.State == "active" && host.Data["test"] == true && host.Data["environment"] == "测试"
+// usable reports whether a host/account pair may be used by this access mode.
+// The two legacy modes remain restricted to the isolated test fixture.
+// Interactive SSH can target any active, attested host once policy and
+// approval allow it; targetv1 rechecks the host attestation on every step.
+func usable(host, account Record, mode string) bool {
+	if host.State != "active" || account.State != "active" {
+		return false
+	}
+	if mode == "ssh" {
+		return true
+	}
+	return host.Data["test"] == true && host.Data["environment"] == "测试"
 }
 
 // limited is whether the account's remote restrictions match the access mode.
 func (v Policy) limited(account Record) bool {
-	return v.Mode == "readonly" && account.Name == "viewer" || v.Mode == "files" && account.Name == "exchange"
+	return v.Mode == "ssh" || v.Mode == "readonly" && account.Name == "viewer" || v.Mode == "files" && account.Name == "exchange"
 }
 func (v Policy) source(r *Request) (Record, Record) {
 	Require(IsID(v.Server) && IsID(v.Account), "从资产选择主机及账号")
@@ -106,7 +163,7 @@ func (v Policy) source(r *Request) (Record, Record) {
 	r.Read("asset", "/servers/"+v.Server, &host)
 	r.Read("asset", "/accounts/"+v.Account, &account)
 	Permit(v.linked(host, account))
-	Check(controlled(host, account), "此入口只允许受控的测试主机")
+	Check(usable(host, account, v.Mode), "此入口只允许启用的可用主机")
 	Check(v.limited(account), "账号的目标侧限制必须与访问方式匹配")
 	return host, account
 }
@@ -118,6 +175,9 @@ func savePolicy(r *Request) any {
 	}
 	r.Bind(&in)
 	v := in.Policy
+	if v.Mode == "ssh" && v.FileRoot != "" {
+		v.FileRoot = path.Clean(v.FileRoot)
+	}
 	Require(v.valid() && OneOf(in.State, "disabled", "active", "unneeded"), "目标、时段、最长时长、空闲时限、留存天数或操作组合不合法")
 	if r.Resource == "" {
 		host, _ := v.source(r)
@@ -211,7 +271,7 @@ func available(r *Request) any {
 	out := []Record{}
 	for _, e := range shown {
 		host, account := hosts[e.policy.Server], accounts[e.policy.Account]
-		if e.policy.linked(host, account) && controlled(host, account) && e.policy.limited(account) && host.Group == e.record.Group {
+		if e.policy.linked(host, account) && usable(host, account, e.policy.Mode) && e.policy.limited(account) && host.Group == e.record.Group {
 			e.record.Data["resource"] = M{"name": host.Name, "environment": host.Data["environment"], "region": host.Data["region"], "username": account.Name}
 			e.record.Data["availability"] = e.record.State
 			if e.record.State == "active" && (Now().Before(e.policy.Starts) || !Now().Before(e.policy.Ends)) {
@@ -238,6 +298,8 @@ func Configure(s *Server) {
 	s.API("GET", "sessions", "session.list", sessions)
 	s.API("GET", "sessions/{id}", "session.read", detail)
 	s.API("GET", "sessions/{id}/operations", "operation.read", operations)
+	s.API("GET", "sessions/{id}/commands", "command.read", sessionCommands)
+	s.API("GET", "commands", "command.list", allCommands)
 	s.API("POST", "sessions/{id}/playback", "recording.playback", playback)
 	s.API("POST", "sessions/{id}/terminate", "session.terminate", terminate)
 	s.Service("POST", "session/claim", "session.claim", claim)
@@ -245,6 +307,9 @@ func Configure(s *Server) {
 	s.Service("POST", "session/pulse", "session.pulse", pulse)
 	s.Service("POST", "session/before", "operation.before", before)
 	s.Service("POST", "session/after", "operation.after", after)
+	s.Service("POST", "session/command", "command.check", commandCheck)
+	s.Service("POST", "session/events", "session.events", recordEvents)
+	s.Service("POST", "session/size", "session.size", recordSize)
 	s.Service("POST", "session/end", "session.end", end)
 	s.Mux.HandleFunc("GET /api/bastion/v1/terminal", stream(s))
 	go monitor(s)

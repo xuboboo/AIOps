@@ -24,7 +24,8 @@ RETIRED_STORE = ['automation','session-gateway','build-runner','release-runner',
 EVENTS = ['asset','alert','itsm','automation','delivery','platform']
 POOLS = {'ops-worker':'ops','build-runner':'build','release-runner':'release'}
 LINKS = [('alert','itsm','alert.incident.*.v1'), ('automation','alert','automation.failure.escalated.v1'),
-         ('delivery','alert','delivery.failure.escalated.v1'),('delivery','alert','delivery.ota.*.v1')]
+         ('delivery','alert','delivery.failure.escalated.v1'),('delivery','alert','delivery.ota.*.v1'),
+         ('alert','automation','alert.remediation.*.v1')]
 
 
 def tooling():

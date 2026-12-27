@@ -8,10 +8,10 @@ import (
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
 	"io"
 	"os"
+	"path"
 	"regexp"
+	"strings"
 )
-
-const root = "/artifacts/"
 
 var digestPattern = regexp.MustCompile("^[a-f0-9]{64}$")
 
@@ -46,12 +46,13 @@ func matches(c *sftp.Client, path, expected string) bool {
 	return e == nil && string(b) == expected
 }
 
-// Publish addresses just two names in the publisher's dedicated chroot.
+// Publish addresses a configured absolute directory with three fixed names.
 // Blobs are immutable, the only replaceable object is a per-environment
-// pointer. The release service serializes updates for the same destination.
-func (l *Link) Publish(ctx context.Context, app, env, prior, digest string, body []byte, authorize func() bool) (reason string) {
+// pointer. The directory comes from the frozen release plan; the account
+// configured by the operator, not this program, bounds what may be written.
+func (l *Link) Publish(ctx context.Context, directory, app, env, prior, digest string, body []byte, authorize func() bool) (reason string) {
 	if !IsID(app) || !IsID(env) || !digestPattern.MatchString(digest) || prior != "" && !digestPattern.MatchString(prior) ||
-		len(body) == 0 || len(body) > 6<<20 || Digest(body) != digest {
+		len(body) == 0 || len(body) > 6<<20 || Digest(body) != digest || !publishDirectory(directory) {
 		return "policy"
 	}
 	stop := context.AfterFunc(ctx, l.Close)
@@ -61,15 +62,14 @@ func (l *Link) Publish(ctx context.Context, app, env, prior, digest string, body
 		return "connection"
 	}
 	defer c.Close()
-	dir, e := c.Getwd()
-	if e != nil || dir != "/artifacts" {
+	if err := c.MkdirAll(directory); err != nil {
 		return "destination"
 	}
-	pointer := root + app + "-" + env
+	pointer := path.Join(directory, app+"-"+env)
 	if !matches(c, pointer, prior) {
 		return "drift"
 	}
-	blob := root + digest
+	blob := path.Join(directory, digest)
 	if !authorize() {
 		return "authorization"
 	}
@@ -81,7 +81,7 @@ func (l *Link) Publish(ctx context.Context, app, env, prior, digest string, body
 	if e != nil || !bytes.Equal(body, read) {
 		return "digest"
 	}
-	temp := root + "next-" + NewID()
+	temp := path.Join(directory, "next-"+NewID())
 	if !putNew(c, temp, []byte(digest)) || !matches(c, temp, digest) {
 		return "upload"
 	}
@@ -95,4 +95,12 @@ func (l *Link) Publish(ctx context.Context, app, env, prior, digest string, body
 		return "unknown"
 	}
 	return ""
+}
+
+func publishDirectory(directory string) bool {
+	if len(directory) < 2 || len(directory) > 512 || !strings.HasPrefix(directory, "/") ||
+		strings.ContainsAny(directory, "\x00\r\n") || path.Clean(directory) != directory || directory == "/" {
+		return false
+	}
+	return true
 }

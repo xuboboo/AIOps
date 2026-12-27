@@ -24,12 +24,16 @@
 使用专用低权限监控账号，先在凭据管理中录入数据库密码。管理员在「连接管理 → 登记目标」选择 PostgreSQL，填写 DNS 名称、端口、数据库名、监控账号、凭据和数据库服务证书的 CA。不要在命令行传密码。平台容器须能通过受控网络解析目标名和访问指定端口。也可以在部署目录执行下方命令，效果相同。
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/database_target.py --deployment-port 443 --name orders-monitor --host db.example.org --database business_orders --user monitor_orders --credential <凭据UUID> --ca ca.pem
+.\.venv\Scripts\python.exe scripts/database_target.py --deployment-port 10000 --name orders-monitor --host db.example.org --database business_orders --user monitor_orders --credential <凭据UUID> --ca ca.pem
 ```
+
+`--deployment-port` 填网关的宿主端口：V1.1 默认 HTTP 为 `10000`；如以 `--port 10443 --scheme https` 等旧方式启动，填对应的实际端口。脚本按原部署方向自动选择 HTTP/HTTPS。管理员须先在浏览器完成首次改密；命令行工具读取 `.local/<项目名>/secrets/install/admin-password`，首登改密不会回写该初值文件，执行前请确保其中是当前有效密码或改用浏览器管理界面。
 
 数据库目标没有受控 HTTP 操作，连接使用 `verify-full` 校验证书与主机名。在连接管理中选此目标新建连接，点击“数据库状态”。只查询版本、是否处于恢复状态、容量、连接数、死锁计数和运行时长。结果取决于数据库账号的统计视图权限。未提供自由 SQL 输入。
 
 ## T03-14 本地业务库备份和隔离恢复
+
+> 本节的 `business_backup.py` 只处理带 `aiops.backup.database=business_*` 标签的独立业务库，**不是 AIOps 平台备份**。平台库、全部模块 schema、secrets（含 `vault_key`）与 MinIO 对象卷请使用 [BACKUP-RESTORE.md](BACKUP-RESTORE.md) 的 `scripts/platform_backup.py`。
 
 此功能为部署操作员命令行工具，要求本机 Docker 权限。仅处理显式添加 `aiops.backup.database=business_orders` 这类标签的 PostgreSQL 17 容器，数据库名以 `business_` 开头，源库和归档各限 128 MiB。容器内使用操作系统用户 postgres 和专用数据库角色 aiops_backup，通过本地套接字非交互登录。角色需具备目标库连接、业务 schema 使用及相关表和序列读取权限。请由数据库管理员配置专用认证，勿放宽全局认证。
 

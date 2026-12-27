@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -36,7 +37,7 @@ func Open(c *C, client *http.Client, req p.SSHCertRequest) (link *Link, reason s
 	}()
 	host := req.Endpoint
 	ip, e := netip.ParseAddr(host.Address)
-	if e != nil || !ip.IsPrivate() || host.Port <= 0 || host.Port > 65535 || host.User == "" || host.User == "root" {
+	if e != nil || !ip.IsPrivate() || host.Port <= 0 || host.Port > 65535 || host.User == "" {
 		return nil, "destination"
 	}
 	_, key, err := ed25519.GenerateKey(rand.Reader)
@@ -97,6 +98,75 @@ type Reading struct {
 }
 
 func IsCheck(name string) bool { return name == "health" || name == "uptime" || name == "space" }
+
+// Action is the finite remediation vocabulary. It deliberately has no free
+// command field: an approved template may only select one of these kinds and
+// validated parameters. Adding a kind is a security review event.
+type Action struct {
+	Kind    string `json:"kind"`
+	Service string `json:"service,omitempty"`
+}
+
+var actionServiceRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$`)
+
+func (a Action) Valid() bool {
+	switch a.Kind {
+	case "restart-service":
+		return actionServiceRE.MatchString(a.Service)
+	default:
+		return false
+	}
+}
+
+// Command returns the only SSH command the helper may receive for this action.
+// The helper installed on a target is expected to enforce the same finite
+// allowlist/parameter checks; this function never builds a shell string.
+func (a Action) Command() (string, bool) {
+	if !a.Valid() {
+		return "", false
+	}
+	return "remediate-" + a.Kind + ":" + a.Service, true
+}
+
+// Remediate executes one validated action helper and expects the same strict
+// scalar acknowledgement as a check (1/ok). Any other result is not proof of
+// success; callers keep the uncertain state instead of guessing.
+func (l *Link) Remediate(ctx context.Context, a Action) (Reading, string) {
+	command, ok := a.Command()
+	if !ok {
+		return Reading{}, "policy"
+	}
+	if ctx.Err() != nil {
+		return Reading{}, "stopped"
+	}
+	stop := context.AfterFunc(ctx, l.Close)
+	defer stop()
+	s, err := l.c.NewSession()
+	if err != nil {
+		return Reading{}, "connection"
+	}
+	defer s.Close()
+	var out bounded
+	s.Stdout = &out
+	s.Stderr = io.Discard
+	if ctx.Err() != nil {
+		return Reading{}, "stopped"
+	}
+	if err := s.Start(command); err != nil {
+		return Reading{}, "unknown"
+	}
+	if err := s.Wait(); err != nil {
+		var exit *ssh.ExitError
+		if errors.As(err, &exit) {
+			return Reading{}, "check_failed"
+		}
+		return Reading{}, "unknown"
+	}
+	if strings.TrimSuffix(out.buf.String(), "\n") != "1" {
+		return Reading{}, "invalid_result"
+	}
+	return Reading{Check: a.Kind, Value: 1, Unit: "ok"}, ""
+}
 
 type bounded struct{ buf bytes.Buffer }
 

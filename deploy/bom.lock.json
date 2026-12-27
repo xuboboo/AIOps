@@ -1,0 +1,677 @@
+{
+  "schemaVersion": 1,
+  "kind": "aiops-production-delivery-bom",
+  "generatedAt": "2026-12-27",
+  "product": {
+    "name": "AIOps",
+    "version": "1.1.0",
+    "deployment": "single-host Docker Compose (full stack: 9 business modules + 4 execution roles + RabbitMQ + MinIO)",
+    "git": {
+      "head": "1323bdd0ddc9cb68b65530bfff023a1b6befaec7",
+      "dirty": true
+    }
+  },
+  "compose": {
+    "file": "compose.yaml",
+    "projectName": "aiops",
+    "defaultHostBind": "0.0.0.0",
+    "defaultHostPort": 10000,
+    "gatewayContainerPort": 80,
+    "defaultScheme": "http",
+    "env": {
+      "WEB_PORT": "10000",
+      "WEB_BIND": "0.0.0.0",
+      "WEB_CONTAINER_PORT": "80",
+      "AIOPS_GATEWAY_SCHEME": "http",
+      "AIOPS_SECRETS_DIR": "./.local/aiops/secrets",
+      "ALERTMANAGER_BIND": "127.0.0.1",
+      "ALERTMANAGER_PORT": "10404"
+    },
+    "optionalHttps": "AIOPS_GATEWAY_SCHEME=https with WEB_CONTAINER_PORT=443 (internal mTLS is always on)",
+    "restoreProjectExample": "docker compose -p aiops-restore -f compose.yaml up -d --no-build  (with AIOPS_SECRETS_DIR, WEB_BIND, WEB_PORT overridden; volumes become aiops-restore_database/objects/messages)"
+  },
+  "services": {
+    "aiops": {
+      "role": "T06 intelligent operations module",
+      "resolvedImage": "aiops/aiops:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/aiops:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "aiops",
+      "networks": [
+        "control",
+        "data"
+      ],
+      "oneShot": false
+    },
+    "alert": {
+      "role": "T05 alert module",
+      "resolvedImage": "aiops/alert:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/alert:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "alert",
+      "networks": [
+        "control",
+        "data",
+        "broker",
+        "alertmanager"
+      ],
+      "oneShot": false
+    },
+    "alertmanager": {
+      "role": "managed Alertmanager v0.28.1 (grouping/silencing/inhibition + webhook delivery to T05); policy and silent storage live in the alertmanager secret directory",
+      "resolvedImage": "docker.m.daocloud.io/prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba",
+      "imageExpression": "${ALERTMANAGER_IMAGE:-docker.m.daocloud.io/prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba}",
+      "buildTarget": null,
+      "networks": [
+        "alertmanager",
+        "ingress"
+      ],
+      "oneShot": false
+    },
+    "asset": {
+      "role": "T01 asset and configuration module",
+      "resolvedImage": "aiops/asset:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/asset:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "asset",
+      "networks": [
+        "control",
+        "data",
+        "broker"
+      ],
+      "oneShot": false
+    },
+    "automation": {
+      "role": "T03 automation module (broker + ops runner network)",
+      "resolvedImage": "aiops/automation:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/automation:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "automation",
+      "networks": [
+        "control",
+        "data",
+        "broker",
+        "runner-ops"
+      ],
+      "oneShot": false
+    },
+    "bastion": {
+      "role": "T10 bastion module (storage + session network)",
+      "resolvedImage": "aiops/bastion:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/bastion:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "bastion",
+      "networks": [
+        "control",
+        "data",
+        "storage",
+        "session"
+      ],
+      "oneShot": false
+    },
+    "build-runner": {
+      "role": "execution role: build pool (native/container package), includes go1.26.12 compiler; runner-build network only",
+      "resolvedImage": "aiops/build-runner:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/build-runner:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "build-runner",
+      "networks": [
+        "runner-build"
+      ],
+      "oneShot": false
+    },
+    "delivery": {
+      "role": "T04 delivery module (broker + build/release runner networks + storage)",
+      "resolvedImage": "aiops/delivery:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/delivery:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "delivery",
+      "networks": [
+        "control",
+        "data",
+        "broker",
+        "storage",
+        "runner-build",
+        "runner-release",
+        "egress"
+      ],
+      "oneShot": false
+    },
+    "gateway": {
+      "role": "public HTTP(:80) gateway + frontend shell; only published host port",
+      "resolvedImage": "aiops/gateway:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/gateway:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "gateway",
+      "networks": [
+        "ingress",
+        "control",
+        "alertmanager"
+      ],
+      "oneShot": false
+    },
+    "init-db": {
+      "role": "one-shot: apply pending migrations as per-module migration roles, seed empty install, register identities/routes, publish catalog, escrow workload credentials",
+      "resolvedImage": "aiops/init:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/init:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "init",
+      "networks": [
+        "data"
+      ],
+      "oneShot": true
+    },
+    "init-secrets": {
+      "role": "one-shot: generate/reuse CA, service certificates, DB/AMQP/S3 secrets and RabbitMQ definitions",
+      "resolvedImage": "aiops/init:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/init:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "init",
+      "networks": [],
+      "oneShot": true
+    },
+    "itsm": {
+      "role": "T08 IT service management module (broker + storage)",
+      "resolvedImage": "aiops/itsm:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/itsm:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "itsm",
+      "networks": [
+        "control",
+        "data",
+        "broker",
+        "storage"
+      ],
+      "oneShot": false
+    },
+    "knowledge": {
+      "role": "T07 knowledge module (storage)",
+      "resolvedImage": "aiops/knowledge:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/knowledge:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "knowledge",
+      "networks": [
+        "control",
+        "data",
+        "storage"
+      ],
+      "oneShot": false
+    },
+    "minio": {
+      "role": "MinIO server (aiops_objects), HTTPS on :9000, built from the pinned upstream source lock",
+      "resolvedImage": "aiops/minio:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/minio:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "minio",
+      "networks": [
+        "storage"
+      ],
+      "oneShot": false
+    },
+    "minio-init": {
+      "role": "one-shot: create buckets, least-privilege users/policies via mc",
+      "resolvedImage": "aiops/minio-init:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/minio-init:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "minio-init",
+      "networks": [
+        "storage"
+      ],
+      "oneShot": true
+    },
+    "observability": {
+      "role": "T02 observability module",
+      "resolvedImage": "aiops/observability:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/observability:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "observability",
+      "networks": [
+        "control",
+        "data"
+      ],
+      "oneShot": false
+    },
+    "ops-worker": {
+      "role": "execution role: ops pool (ssh-inspection), runner-ops network only",
+      "resolvedImage": "aiops/ops-worker:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/ops-worker:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "ops-worker",
+      "networks": [
+        "runner-ops"
+      ],
+      "oneShot": false
+    },
+    "platform": {
+      "role": "T00 platform control plane (mTLS :8443)",
+      "resolvedImage": "aiops/platform:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/platform:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "platform",
+      "networks": [
+        "control",
+        "data",
+        "broker",
+        "runner-ops",
+        "runner-build",
+        "runner-release",
+        "session"
+      ],
+      "oneShot": false
+    },
+    "postgres": {
+      "role": "PostgreSQL 17 primary database (aiops_database), TLS + scram-sha-256",
+      "resolvedImage": "docker.m.daocloud.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
+      "imageExpression": "${POSTGRES_IMAGE:-docker.m.daocloud.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57}",
+      "buildTarget": null,
+      "networks": [
+        "data"
+      ],
+      "oneShot": false
+    },
+    "rabbitmq": {
+      "role": "RabbitMQ 4.1 AMQPS broker (aiops_messages), definitions imported from the secret volume",
+      "resolvedImage": "docker.m.daocloud.io/library/rabbitmq:4.1@sha256:4d1a709828e2413d603f83c188bc2ee50bac49ff7ad4a42a1abd192d67528d0a",
+      "imageExpression": "${RABBITMQ_IMAGE:-docker.m.daocloud.io/library/rabbitmq:4.1@sha256:4d1a709828e2413d603f83c188bc2ee50bac49ff7ad4a42a1abd192d67528d0a}",
+      "buildTarget": null,
+      "networks": [
+        "broker",
+        "runner-ops",
+        "runner-build",
+        "runner-release"
+      ],
+      "oneShot": false
+    },
+    "release-runner": {
+      "role": "execution role: release pool (release-package), runner-release network only",
+      "resolvedImage": "aiops/release-runner:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/release-runner:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "release-runner",
+      "networks": [
+        "runner-release"
+      ],
+      "oneShot": false
+    },
+    "session-gateway": {
+      "role": "execution role: bastion session transport, session network only",
+      "resolvedImage": "aiops/session-gateway:1.1.0",
+      "imageExpression": "${AIOPS_IMAGE_PREFIX:-aiops}/session-gateway:${AIOPS_VERSION:-1.1.0}",
+      "buildTarget": "session-gateway",
+      "networks": [
+        "session"
+      ],
+      "oneShot": false
+    }
+  },
+  "requiredServices": [
+    "init-secrets",
+    "init-db",
+    "minio-init",
+    "postgres",
+    "rabbitmq",
+    "minio",
+    "alertmanager",
+    "platform",
+    "gateway",
+    "asset",
+    "observability",
+    "automation",
+    "delivery",
+    "alert",
+    "aiops",
+    "knowledge",
+    "itsm",
+    "bastion",
+    "ops-worker",
+    "build-runner",
+    "release-runner",
+    "session-gateway"
+  ],
+  "externalImages": {
+    "POSTGRES_IMAGE": {
+      "ref": "docker.m.daocloud.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
+      "repository": "docker.m.daocloud.io/library/postgres",
+      "tag": "17",
+      "digest": "sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
+      "component": "PostgreSQL 17",
+      "license": "PostgreSQL",
+      "usedBy": [
+        "postgres"
+      ],
+      "override": "set POSTGRES_IMAGE in the environment or .env (outside BOM verification)"
+    },
+    "RABBITMQ_IMAGE": {
+      "ref": "docker.m.daocloud.io/library/rabbitmq:4.1@sha256:4d1a709828e2413d603f83c188bc2ee50bac49ff7ad4a42a1abd192d67528d0a",
+      "repository": "docker.m.daocloud.io/library/rabbitmq",
+      "tag": "4.1",
+      "digest": "sha256:4d1a709828e2413d603f83c188bc2ee50bac49ff7ad4a42a1abd192d67528d0a",
+      "component": "RabbitMQ 4.1",
+      "license": "MPL-2.0",
+      "usedBy": [
+        "rabbitmq"
+      ],
+      "override": "set RABBITMQ_IMAGE in the environment or .env (outside BOM verification)"
+    },
+    "ALERTMANAGER_IMAGE": {
+      "ref": "docker.m.daocloud.io/prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba",
+      "repository": "docker.m.daocloud.io/prom/alertmanager",
+      "tag": "v0.28.1",
+      "digest": "sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba",
+      "component": "Alertmanager v0.28.1",
+      "license": "Apache-2.0",
+      "usedBy": [
+        "alertmanager"
+      ],
+      "override": "set ALERTMANAGER_IMAGE in the environment or .env (outside BOM verification)"
+    },
+    "GO_IMAGE": {
+      "ref": "docker.m.daocloud.io/library/golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e",
+      "repository": "docker.m.daocloud.io/library/golang",
+      "tag": "1.27.5-bookworm",
+      "digest": "sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e",
+      "component": "Go 1.27.5 builder (bookworm)",
+      "license": "BSD-3-Clause",
+      "usedBy": [
+        "go-build",
+        "minio-build"
+      ],
+      "override": "set GO_IMAGE in the environment or .env (outside BOM verification)"
+    },
+    "GO_RUNNER_IMAGE": {
+      "ref": "docker.m.daocloud.io/library/golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0",
+      "repository": "docker.m.daocloud.io/library/golang",
+      "tag": "1.26.12-bookworm",
+      "digest": "sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0",
+      "component": "Go 1.26.12 toolchain for native build-runner jobs",
+      "license": "BSD-3-Clause",
+      "usedBy": [
+        "go-runner-toolchain",
+        "build-runner"
+      ],
+      "override": "set GO_RUNNER_IMAGE in the environment or .env (outside BOM verification)"
+    },
+    "NODE_IMAGE": {
+      "ref": "docker.m.daocloud.io/library/node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202",
+      "repository": "docker.m.daocloud.io/library/node",
+      "tag": "24-bookworm-slim",
+      "digest": "sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202",
+      "component": "Node.js 24 (bookworm-slim) frontend builder",
+      "license": "MIT (Node.js); npm: Artistic-2.0",
+      "usedBy": [
+        "web-build",
+        "gateway"
+      ],
+      "override": "set NODE_IMAGE in the environment or .env (outside BOM verification)"
+    },
+    "PYTHON_IMAGE": {
+      "ref": "docker.m.daocloud.io/library/python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2",
+      "repository": "docker.m.daocloud.io/library/python",
+      "tag": "3.12-slim-bookworm",
+      "digest": "sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2",
+      "component": "Python 3.12 (slim-bookworm) ops-worker runtime",
+      "license": "PSF-2.0",
+      "usedBy": [
+        "ops-worker"
+      ],
+      "override": "set PYTHON_IMAGE in the environment or .env (outside BOM verification)"
+    }
+  },
+  "buildTools": {
+    "go": "1.27.5",
+    "goRunnerToolchain": "1.26.12",
+    "nodeBuilder": "24",
+    "pythonWorker": "3.12",
+    "frontendLockfileVersion": 3,
+    "frontendNpmCi": true,
+    "goDependencyLock": "go.mod + go.sum (readonly module mode in image build)",
+    "pythonDependencyLock": "deploy/ops-requirements.txt with sha256 hashes (pip --require-hashes)",
+    "npmDependencyLock": "frontend/package-lock.json (npm ci)",
+    "vendorOrSourceLock": "deploy/upstream/{minio,mc}.{mod,sum}; source module sums checked in the Dockerfile"
+  },
+  "volumes": {
+    "database": {
+      "composeKey": "database",
+      "defaultProjectName": "aiops_database",
+      "mount": "/var/lib/postgresql/data",
+      "contains": "PostgreSQL data, roles, platform vault ciphertext and audit"
+    },
+    "objects": {
+      "composeKey": "objects",
+      "defaultProjectName": "aiops_objects",
+      "mount": "/data",
+      "contains": "MinIO objects (documents, attachments, artifacts, recordings)"
+    },
+    "messages": {
+      "composeKey": "messages",
+      "defaultProjectName": "aiops_messages",
+      "mount": "/var/lib/rabbitmq",
+      "contains": "RabbitMQ persistent state (quorum queues can rebuild; keep with backup for exactness)"
+    },
+    "pgsocket": {
+      "composeKey": "pgsocket",
+      "defaultProjectName": "aiops_pgsocket",
+      "mount": "/var/run/postgresql",
+      "contains": "ephemeral PostgreSQL unix socket shared only by postgres and init-db; not a backup target"
+    }
+  },
+  "networks": {
+    "ingress": "public ingress only for gateway",
+    "control": "internal: true",
+    "data": "internal: true",
+    "storage": "internal: true",
+    "broker": "internal: true",
+    "runner-ops": "internal: true",
+    "runner-build": "internal: true",
+    "runner-release": "internal: true",
+    "session": "internal: true",
+    "alertmanager": "internal: true",
+    "egress": "external egress only for delivery (CI external Git/registry); all other networks internal"
+  },
+  "secrets": {
+    "defaultHostDir": ".local/aiops/secrets",
+    "envOverride": "AIOPS_SECRETS_DIR",
+    "serviceMount": "/run/secrets (only that service's own directory)",
+    "alertmanagerDir": "alertmanager/{config/alertmanager.yml,webhook-token,data} (T05-generated route/group/inhibit policy, internal webhook bearer token, Alertmanager silence storage; included in secrets backup)",
+    "rootKey": "platform/vault_key (32 raw bytes; losing it makes workload_secrets unreadable)",
+    "adminPassword": "install/admin-password (mode 0400; env ADMIN_INITIAL_PASSWORD only for first install; never printed by deploy-init)",
+    "gitignored": ".local/ is ignored by git; never commit secrets"
+  },
+  "dependencyLocks": {
+    "go.mod": {
+      "sha256": "49483eb5523dd2c2a0a7c4d0193ed20b7f286ee6b85d608ccdade29852c709f5",
+      "bytes": 2858
+    },
+    "go.sum": {
+      "sha256": "9e55d6b1c9b7fce78f1c4f6a68a42af0821ba4528548526ffba43e9d23861f50",
+      "bytes": 20387
+    },
+    "frontend/package.json": {
+      "sha256": "9b49c438810f6ee7d9df278bb4c04b3195cfa7cdda427ac7eacf3786f4e18ade",
+      "bytes": 658
+    },
+    "frontend/package-lock.json": {
+      "sha256": "f16d760915ce9d92f4818ececd867384b8604b9cb94eae053103f82cf289ca2c",
+      "bytes": 57500
+    },
+    "deploy/ops-requirements.txt": {
+      "sha256": "1be771d644e3761001507076827bd6e08d709162f220d68be75f017220e1601a",
+      "bytes": 1349
+    },
+    "deploy/upstream/minio.mod": {
+      "sha256": "eaa0308bacfbaa616162c44da0679bd6783ca3c3bfed9ac16ea4c33846ee78ce",
+      "bytes": 12544
+    },
+    "deploy/upstream/minio.sum": {
+      "sha256": "bc7c643fce1a77cf718198b78a8e02d299a71fc1edec501f794b1e334b9d7193",
+      "bytes": 92518
+    },
+    "deploy/upstream/mc.mod": {
+      "sha256": "3420443c8891d36edd03270b7d390b6788798a01685ad0c9fd768e1b5f33e38c",
+      "bytes": 5288
+    },
+    "deploy/upstream/mc.sum": {
+      "sha256": "a3a1a4b06170a3f0349ddccb353d4464637e1e9434823aabee68f281b89abbd0",
+      "bytes": 34557
+    },
+    "deploy/trusted-services.json": {
+      "sha256": "1ff801af3a5532bc03eb48cfb193f82d2b849834779ec40c332ce1374826c62e",
+      "bytes": 161
+    },
+    "compose.yaml": {
+      "sha256": "c6133b369363f666bac497d7114daeb57f569245aca0c488d11f7cba4b9e6e16",
+      "bytes": 25671
+    },
+    "deploy/compose/images.Dockerfile": {
+      "sha256": "d442c69b8fa959c32bfec54fafc194282e6140c186adea941c9cd6664eb7eae2",
+      "bytes": 6961
+    },
+    "deploy/compose/images.Dockerfile.dockerignore": {
+      "sha256": "39450fcf603889f550169df64aa267a4b70d1dcfddf88684e79906e97ac64300",
+      "bytes": 472
+    },
+    "deploy/compose/minio-data/README.txt": {
+      "sha256": "af545307fba8f44a4076b58728386e48ad18be021e8937c4266064f6322bdc1e",
+      "bytes": 306
+    },
+    "compose_assets.go": {
+      "sha256": "6e6311bde5a14605b86c1a49c9e67869584fe6c1f09ee1f4be430e3101c51077",
+      "bytes": 713
+    },
+    ".env.example": {
+      "sha256": "ea41d4e8b339c0bc2eb4f836ff6e614f3abdf5bb661382044fca5557acc97747",
+      "bytes": 4142
+    }
+  },
+  "embeddedAssets": {
+    "description": "module manifests + migrations embedded into deploy-init; compare with backend/internal/*/module.json and backend/**/migrations/*.sql",
+    "digest": "b67fe63867538587cc8cfd6ea3563824b431f74e508b89ba33d348ba973508d3",
+    "files": {
+      "backend/internal/aiops/migrations/010_domain.sql": "21bc8c490547bd6698e5abc4780ec3e8f2e2a03d92d8cda32aa7005e22eb09fe",
+      "backend/internal/aiops/migrations/011_defaults.sql": "c4a822ee086c6b0bbb0036627a0a7bac015a21e7d2a74400677e969ccd117541",
+      "backend/internal/aiops/migrations/012_interpretations.sql": "ca38225381c620572de2efd18aba4cef96de9f09786c4e809b70fb22f25bc0cc",
+      "backend/internal/aiops/module.json": "bfcdcd1a07df2faa69d0c1aa71499589f86684f5fb80a8cce93634af6b343cef",
+      "backend/internal/alert/migrations/010_domain.sql": "a6e68c009e987ad671da803a2df3de33b21eb7e220a5c4f44b74bb801ccf5e37",
+      "backend/internal/alert/migrations/011_recurrence.sql": "67ee1e39f94b92d80deaf914484ddf7fd83425d1002d25525cb820ad26c45647",
+      "backend/internal/alert/migrations/012_alertmanager.sql": "affd8b1036453468953a874a2114a201c3713c3e4350328aa10a2a2c750e38da",
+      "backend/internal/alert/module.json": "0c3f657dfc062f295b098cb2deeabdce6c7c359504f13ad5240a13911d24e56d",
+      "backend/internal/asset/migrations/010_domain.sql": "e584fe81a4fb20ce5c66cb6510f8f38f49510fa15dd81c39e5a5ebff177763c0",
+      "backend/internal/asset/module.json": "a7f0d6a28e2489ecb7a28ef82837024b7d2ea2b9dd67719aa41a8b1d57f66809",
+      "backend/internal/automation/migrations/010_domain.sql": "5d182c251abfb4e453738561a5a47d127d1e0d4d505ae232b2a5d01a4ae234fc",
+      "backend/internal/automation/migrations/011_occupancy.sql": "fa38f8f7239a959ef052539bef29a2e121926931349413680944a8fdfac6a7fe",
+      "backend/internal/automation/migrations/012_autonomy.sql": "53deaa442bd896c9e7cefcd855bdf7bdd926e1037820c33a3f6006edf1d73e9d",
+      "backend/internal/automation/module.json": "7e06f51fe47b37fd70cb10c2d9869fa6193589e484f994f352b911f285c9e4d6",
+      "backend/internal/bastion/migrations/010_domain.sql": "7a2e7df51649bbb84f02f32bb826d1296d0765bfce9231790f23105b16c2c8f6",
+      "backend/internal/bastion/migrations/011_occupancy.sql": "d95a53399db930372f581cc209851a8ac989dcdc370e44f122878190305fda19",
+      "backend/internal/bastion/migrations/012_interactive.sql": "bb3a8c4a2c2487102e148802bfbf3256ab8e9ad5aa45ee5f214e335683ef1f23",
+      "backend/internal/bastion/module.json": "ea9386581d80ad88027989eb78ac2a7f702f05c99b1e16a337ad63d8163666b2",
+      "backend/internal/delivery/migrations/010_domain.sql": "68a8a6a569a8649a48566705a45bc5450f9c0c34393d89c8c417af5f8ea74ae4",
+      "backend/internal/delivery/migrations/011_ota.sql": "dd292a0a7aa72dbd5306d00800b014c0da8d4ea918662a459011853f67c94f14",
+      "backend/internal/delivery/migrations/012_round_rules.sql": "87eefff4554b30a4a820b8a6c8e61b048fe9623929cda794af50d83822ccf9db",
+      "backend/internal/delivery/migrations/013_occupancy.sql": "ea5adbd6d5d38cf520a92d8a1b1905909d9b94e3ecd19018937881d75f84f920",
+      "backend/internal/delivery/migrations/014_real_source.sql": "8ff07c0e8f2734fecfd31cfeeb25d5fd9b7b0bce0fdab97854b0a95b687cb8dd",
+      "backend/internal/delivery/migrations/015_ota_project_api.sql": "d0cc8552c92e375101cbe9c63ce813edb709e5052126600c2cd30f05684dc077",
+      "backend/internal/delivery/module.json": "368fd014d1f5bed62ee58e6675c40b9051c5e252446b496500799b45dc0b05a4",
+      "backend/internal/itsm/migrations/010_domain.sql": "04f2a6f66ceb3af294989fd22d2f821b0a857fa303abd6273e9d6e351a303893",
+      "backend/internal/itsm/migrations/011_reminders.sql": "c3bf5849a1b33ce152a97d4cb9499f0dfc303d01228468eaa03c4e0373646c0e",
+      "backend/internal/itsm/module.json": "0e161f3f6d0bd46d3170ff0cd94c978c6ceed37a8adde103169cd969b6695bf2",
+      "backend/internal/knowledge/migrations/010_domain.sql": "ea68a5e82e2085d41a90e5c7495e59c2165a5d5155e6e1bbcf1ffe1b2c861c48",
+      "backend/internal/knowledge/migrations/011_model_link.sql": "928738ef26b2f333373f8815f843736bf2bdcc5f67789bd2f2a7a35111fe9350",
+      "backend/internal/knowledge/module.json": "9feac6c2eb19970d3ffeec44b65b7e0c36aeeed4cae2a0e16b627a9710600a57",
+      "backend/internal/observability/migrations/010_domain.sql": "3a4029ef638ccf5ae7a517570e87de364c45e741df7c8c09497fbc10f13e047e",
+      "backend/internal/observability/module.json": "a5048c8a937db8bbd820c14d01eeadba9d687030d5c18fdb14ffc222278b6c79",
+      "backend/internal/platform/migrations/001_identity.sql": "c1342f325fbea61ab81de6dc634f58ad46fabd2b40889a0f7b8ebbf05b601d34",
+      "backend/internal/platform/migrations/002_connection_scope.sql": "524c752bdd1b112afe7b4344a6a4b97537de4c1df2bf3c0e2b6d4c800aa2cdb5",
+      "backend/internal/platform/migrations/003_receipts.sql": "c7f16deafaaa12017f033037f9729852879a404344f3bfff3ee511d837bead07",
+      "backend/internal/platform/migrations/004_messages.sql": "2b26c07b68725845eb7a42255080024219f4f3c3da460b665f8b63ed449e0b3b",
+      "backend/internal/platform/migrations/005_hooks.sql": "70653924c67c66e8875c2d4edece979f14c0f527fba0ffdb2209d57abd0b6209",
+      "backend/internal/platform/migrations/006_controlled_http.sql": "ab7b9703dcae37694fdc943595f2773470f6f9524475dcc916758266631c27b1",
+      "backend/internal/platform/migrations/007_dispatch.sql": "a3442ef5434e0f03c1dbb6e7cdb4878861dca08537c26d6ac8352f82cdf0d51e",
+      "backend/internal/platform/migrations/008_ssh_attestation.sql": "15fbb0b09007a79001f43ac1f59fadcb110cd7037ac4d00d103967bb2370b85c",
+      "backend/internal/platform/migrations/009_triggers.sql": "8213decd57fbd7407348e764b946f40be0bda5082413f41c7756d92f01b038bf",
+      "backend/internal/platform/migrations/010_inference.sql": "ec9fe306e18f2c5e731366754a3881b6c30cd720ba5ed2609111fe87e3e37049",
+      "backend/internal/platform/migrations/011_module_delivery.sql": "d5f1da4073f25b75461fb0caebeb29f7da598d6f8c811dc8bcdef8f2d3298627",
+      "backend/internal/platform/migrations/012_first_login.sql": "9ceb950bfbf6338df93f171e12454ff176734906063095bfaacbcea4312f4629",
+      "backend/internal/platform/migrations/013_occupancy.sql": "47e55783bd0bcaf451bd973aa247769b3f567bee2d7c05deca72e1c674cb77d2",
+      "backend/internal/platform/migrations/014_unknown_status_default.sql": "35329dc31e7865cacfbb6c297d6a031835371d1a55dcf26019715f3fb4022c65",
+      "backend/pkg/web/migrations/001_runtime.sql": "cbf35db7c6ad4149f06246dcaff80a29f0d4f2ae28a9fe3ea9ae7d647ada1093",
+      "backend/pkg/web/migrations/002_records.sql": "8a222e1980403bda5f7f2d9cdf242ec61faad25afdaf4c33968cea24d1706045",
+      "backend/pkg/web/migrations/006_notice.sql": "ac5889d7641623868026a82fb233daac8b79c317646efc127d96a70b645129fc",
+      "backend/pkg/web/migrations/007_outbox_error.sql": "c7df4bbbccd123aae61203709760401153f531266e880f05a6cfbfcbe4fa3714"
+    }
+  },
+  "licenses": [
+    {
+      "component": "PostgreSQL",
+      "version": "17 (pinned image)",
+      "license": "PostgreSQL",
+      "status": "declared",
+      "source": "BOM externalImages.POSTGRES_IMAGE"
+    },
+    {
+      "component": "RabbitMQ",
+      "version": "4.1 (pinned image)",
+      "license": "MPL-2.0",
+      "status": "declared",
+      "source": "BOM externalImages.RABBITMQ_IMAGE"
+    },
+    {
+      "component": "Alertmanager",
+      "version": "v0.28.1 (pinned image)",
+      "license": "Apache-2.0",
+      "status": "declared",
+      "source": "BOM externalImages.ALERTMANAGER_IMAGE"
+    },
+    {
+      "component": "MinIO server",
+      "version": "v0.0.0-20260212201848-7aac2a2c5b7c (source lock)",
+      "license": "AGPL-3.0-only",
+      "status": "declared",
+      "source": "deploy/upstream/minio.mod",
+      "note": "Built from source rather than an external image; AGPL source-availability obligations still apply if binaries are distributed."
+    },
+    {
+      "component": "MinIO Client (mc)",
+      "version": "v0.0.0-20250813083541-7394ce0dd2a8 (source lock)",
+      "license": "AGPL-3.0-only",
+      "status": "declared",
+      "source": "deploy/upstream/mc.mod",
+      "note": "Only used by the one-shot minio-init job; not shipped in application runtime images."
+    },
+    {
+      "component": "Go toolchain (application builder + native runner)",
+      "version": "1.27.5 / 1.26.12",
+      "license": "BSD-3-Clause",
+      "status": "declared",
+      "source": "BOM externalImages.GO_IMAGE, GO_RUNNER_IMAGE"
+    },
+    {
+      "component": "Node.js / npm",
+      "version": "24 (image tag) / npm bundled",
+      "license": "MIT / Artistic-2.0",
+      "status": "declared",
+      "source": "BOM externalImages.NODE_IMAGE"
+    },
+    {
+      "component": "Python",
+      "version": "3.12 (image tag)",
+      "license": "PSF-2.0",
+      "status": "declared",
+      "source": "BOM externalImages.PYTHON_IMAGE"
+    },
+    {
+      "component": "Go module dependencies (direct)",
+      "version": "see go.mod/go.sum",
+      "license": "pgx MIT; minio-go Apache-2.0; amqp091-go BSD-2-Clause; prometheus Apache-2.0; otel Apache-2.0; coder/websocket ISC; pkg/sftp BSD-2-Clause; google/uuid BSD-3-Clause; x/crypto BSD-3-Clause; snappy BSD-3-Clause",
+      "status": "TODO verify transitive notices",
+      "source": "go.mod / go.sum"
+    },
+    {
+      "component": "Frontend npm dependencies (direct)",
+      "version": "see frontend/package-lock.json",
+      "license": "vue/vue-router/vite/vitest/@xterm/marked/vue-tsc/@vitejs/plugin-vue/@types/node MIT; @lucide/vue ISC; asciinema-player Apache-2.0; dompurify MPL-2.0 OR Apache-2.0; typescript Apache-2.0",
+      "status": "TODO verify transitive notices",
+      "source": "frontend/package-lock.json"
+    },
+    {
+      "component": "ops-worker Python dependencies",
+      "version": "see deploy/ops-requirements.txt (hash-locked)",
+      "license": "ansible-core GPL-3.0-or-later; ansible-runner Apache-2.0; cryptography Apache-2.0 OR BSD-3-Clause; Jinja2/MarkupSafe/pycparser BSD-3-Clause; cffi MIT-0; packaging Apache-2.0 OR BSD-2-Clause; pexpect/resolvelib ISC; PyYAML MIT; python-daemon/lockfile/ptyprocess see package metadata",
+      "status": "TODO verify transitive notices",
+      "source": "deploy/ops-requirements.txt",
+      "note": "ops-worker is an optional execution role, deployed by default in this full-stack compose."
+    }
+  ],
+  "licenseOpenItems": [
+    "TODO: generate a full third-party NOTICE/license bundle for transitive Go modules, npm packages and Python wheels; this BOM lists direct/major components only.",
+    "TODO: legal review of AGPL-3.0 obligations for MinIO/mc if server binaries or images are redistributed outside the organization.",
+    "TODO: review ops-worker's GPL-3.0-or-later (ansible) obligations and whether distributable images must include corresponding source/offers.",
+    "TODO: record exact transitive license versions with the release tag (package-lock.json and go.sum are the current source of truth)."
+  ],
+  "gates": {
+    "verifiedBy": "python scripts/bom.py verify + docker compose config --quiet + local compose smoke evidence in docs/deploy/COMPOSE.md",
+    "notClosed": "V1.1 P0 gates in docs/V1.1-GAP-ANALYSIS.md remain open; this BOM is deployment packaging, not T09 production acceptance."
+  }
+}

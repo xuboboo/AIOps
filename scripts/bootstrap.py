@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import ipaddress
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import uuid
@@ -11,6 +12,14 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.x509.oid import NameOID
+
+
+DEFAULT_ADMIN_PASSWORD = 'RFAPDz6U*!7gtvlsImvCdA'
+
+
+def sql_text(value: str) -> str:
+    """Quote a value used by the single-machine bootstrap SQL."""
+    return "'" + value.replace("'", "''") + "'"
 
 
 def protect(root: Path):
@@ -89,6 +98,24 @@ class Bootstrap:
 
     def secret(self, name):
         return private(self.root / name, secrets.token_urlsafe(32)).decode()
+
+    def initial_admin_password(self):
+        """V1.1 D-05: published default on first install, env override, never rotate silently."""
+        path = self.root / 'install/admin-password'
+        if path.exists():
+            value = path.read_text(encoding='utf-8').strip()
+        else:
+            value = os.environ.get('ADMIN_INITIAL_PASSWORD', DEFAULT_ADMIN_PASSWORD)
+            if not (12 <= len(value) <= 72 and len(value.encode('utf-8')) <= 72 and value == value.strip() and '\n' not in value and '\r' not in value):
+                raise ValueError('ADMIN_INITIAL_PASSWORD must be 12-72 characters without surrounding whitespace')
+            private(path, value)
+        return value
+
+    def admin_username(self):
+        value = os.environ.get('ADMIN_USERNAME', 'admin').strip().lower()
+        if not re.fullmatch(r'[a-z][a-z0-9_.-]{1,47}', value):
+            raise ValueError('ADMIN_USERNAME must be a lowercase login name of 2-48 characters')
+        return value
 
     def seal(self, identifier, value):
         nonce = os.urandom(12)

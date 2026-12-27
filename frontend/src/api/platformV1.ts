@@ -4,11 +4,11 @@ export type Page<T=Row> = {items:T[],total:number,page:number,page_size:number}
 export type Entry = {module:string,module_label:string,path:string,label:string}
 export type User = {
   id:string,username:string,display_name:string,admin:boolean,groups:Row[],company:Row,
-  contact:string,prefs:Row,admin_modules?:Row[],settings:{body:Row,version:number}
+  contact:string,prefs:Row,admin_modules?:Row[],must_change_password?:boolean,settings:{body:Row,version:number}
 }
 export const auth = reactive({
   user:null as User|null, nav:[] as Entry[], access:[] as Row[],
-  site:{} as Row, checking:true
+  site:{} as Row, checking:true, mustChange:false
 })
 export const toast=ref<{kind:string,text:string,trace?:string}|null>(null)
 let timer=0
@@ -27,14 +27,27 @@ export function report(error:unknown){
 let access=''
 let renewal:Promise<boolean>|undefined
 export function clearSession(){
-  access='';auth.user=null;auth.nav=[];auth.access=[]
+ access='';auth.user=null;auth.nav=[];auth.access=[];auth.mustChange=false
+}
+// crypto.randomUUID exists only in secure contexts. V1.1 defaults to plain HTTP
+// on non-localhost origins, so generate a standards-shaped key without it.
+export function newId(){
+ const c=globalThis.crypto as Crypto|undefined
+ if(c&&typeof c.randomUUID==='function')return c.randomUUID()
+ const bytes=new Uint8Array(16)
+ if(c&&typeof c.getRandomValues==='function')c.getRandomValues(bytes)
+ else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256)
+ bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80
+ const h=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+ return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)
 }
 async function refresh(){
   if(!renewal){
     renewal=fetch('/api/v1/auth/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'})
     .then(async res=>{
       if(!res.ok){clearSession();return false}
-      access=(await res.json()).access_token;return true
+      const data=await res.json()
+      access=data.access_token;auth.mustChange=!!data.must_change_password;return true
     }).finally(()=>{renewal=undefined})
   }
   return renewal
@@ -45,7 +58,7 @@ export async function api<T=any>(path:string,method='GET',data?:unknown,key?:str
   const send=async()=>{
     const headers:Record<string,string>={'Content-Type':'application/json'}
     if(access)headers.Authorization='Bearer '+access
-    if(method!=='GET')headers['Idempotency-Key']=key ||= crypto.randomUUID()
+    if(method!=='GET')headers['Idempotency-Key']=key ||= newId()
     return fetch(dest,{method,headers,credentials:'same-origin',cache:'no-store',
       body:data==null?undefined:JSON.stringify(data),signal:AbortSignal.timeout(30000)})
   }
@@ -81,13 +94,26 @@ export async function all<T=Row>(path:string){
 export async function sync(){
   const [me,nav,permissions]=await Promise.all([api<User>('me'),api<Entry[]>('navigation'),api<Row[]>('access')])
   auth.user=me;auth.nav=nav;auth.access=permissions
+  auth.mustChange=!!me.must_change_password
   document.title=me.settings.body.title+' · 智能运维平台'
   document.documentElement.dataset.density=me.prefs.density||'normal'
   document.documentElement.dataset.theme=me.prefs.theme||'light'
 }
 export async function login(username:string,password:string){
   const result=await post('auth/login',{username,password})
-  access=result.access_token;await sync()
+  access=result.access_token
+  if(result.must_change_password){
+    auth.user=await api<User>('me');auth.nav=[];auth.access=[];auth.mustChange=true
+    return
+  }
+  await sync()
+}
+export async function changeInitialPassword(current:string,password:string){
+  const username=auth.user?.username
+  if(!username)throw new Error('会话已失效，请重新登录')
+  await put('me/password',{current,password})
+  clearSession()
+  await login(username,password)
 }
 export async function logout(){
   try{await post('auth/logout')}finally{clearSession()}
@@ -97,7 +123,10 @@ export async function bootstrap(){
     auth.site=await api('auth/options')
     document.title=(auth.site.title||'AIOps')+' · 智能运维平台'
     if(auth.site.favicon)document.querySelector<HTMLLinkElement>('link[rel=icon]')!.href=auth.site.favicon
-    if(auth.site.renewable&&await refresh())await sync()
+    if(auth.site.renewable&&await refresh()){
+      if(auth.mustChange)auth.user=await api<User>('me')
+      else await sync()
+    }
   }catch(err){report(err)}finally{auth.checking=false}
 }
 export async function safe(task:()=>Promise<void>,message?:string){

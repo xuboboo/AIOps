@@ -5,6 +5,7 @@ import (
 	. "github.com/xuboboo/AIOps/backend/pkg/module"
 	p "github.com/xuboboo/AIOps/backend/pkg/platformv1"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
+	"strings"
 	"time"
 )
 
@@ -25,7 +26,7 @@ func releaseStart(r *Request, cl p.Claim) any {
 	content := verifyArtifact(r, v.current(r))
 	r.Exec("UPDATE releases SET state='running',started_at=clock_timestamp() WHERE id=$1", r.Resource)
 	note(r, r.Resource, "release", "verify", "running")
-	return ReleaseInput{Endpoint: v.Target.Host, Application: v.App, Environment: v.Env, Previous: v.Before, Digest: v.Digest, Content: content}
+	return ReleaseInput{Endpoint: v.Target.Host, Application: v.App, Environment: v.Env, Directory: v.Directory, Previous: v.Before, Digest: v.Digest, Content: content}
 }
 func recheck(r *Request) any {
 	var cl p.Claim
@@ -44,6 +45,7 @@ func endRelease(r *Request, row M, state, code string, proof M) {
 	if row["receipt"] != nil {
 		resultAudit(r, row, "release", state)
 	}
+	settleReleaseOccupancy(r, row, state)
 }
 func releaseFinish(r *Request) any {
 	var result ReleaseOutput
@@ -116,6 +118,13 @@ func syncRelease(r *Request, id string) {
 	}
 	r.Exec("UPDATE releases SET next_check=now()+interval '2 seconds' WHERE id=$1", id)
 	state := Str(row, "state")
+	if OneOf(state, "waiting", "running", "cancelling") && Str(row, "occupancy_id") != "" {
+		occState, ok := renewReleaseOccupancy(r, id, Str(row, "occupancy_id"))
+		if ok && (occState == "unknown" || occState == "released") {
+			endRelease(r, row, "unknown", "occupancy_"+occState, M{})
+			return
+		}
+	}
 	switch state {
 	case "draft":
 		return
@@ -134,15 +143,34 @@ func syncRelease(r *Request, id string) {
 						panic(v)
 					}
 					code = "authorization"
-					if problem.Status == 409 {
+					switch {
+					case problem.Status == 409 && strings.HasSuffix(problem.Code, "occupancy_conflict"),
+						problem.Status == 409 && strings.HasSuffix(problem.Code, "occupancy_finished"):
+						code = "occupancy"
+					case problem.Status == 409 && strings.HasSuffix(problem.Code, "occupancy_unknown"):
+						code = "unknown"
+					case problem.Status == 409:
 						code = "precondition"
 					}
 				}
 			}()
 			a := checkActor(r, row, cfg, true)
 			cfg.current(r)
+			occ := acquireReleaseOccupancy(r, cfg, id, a)
+			if occ.ID != "" {
+				r.Exec("UPDATE releases SET occupancy_id=$1 WHERE id=$2", occ.ID, id)
+				row["occupancy_id"] = occ.ID
+			}
+			if occ.State == "unknown" {
+				code = "unknown"
+				return
+			}
 			place = r.Dispatch(a, []string{cfg.Target.Host.Server}, cfg.Target.Host.Region, "release", "release-package", "")
 		}()
+		if code == "unknown" {
+			endRelease(r, row, "unknown", "occupancy_unknown", M{})
+			return
+		}
 		if code != "" {
 			endRelease(r, row, "denied", code, M{})
 			return

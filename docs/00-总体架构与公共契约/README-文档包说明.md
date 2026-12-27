@@ -1,9 +1,11 @@
 # AIOps 平台规划与任务书文档包
 
+> **历史快照说明（2026-12-23）**：本文记录原始 V1 压缩包来源与打包状态（35 份 Markdown），不代表当前文档数量与状态。当前入口见根 [README](../README.md)、[团队开发开工指南](team-development-guide-v1.md)与[用户决策覆盖记录 V1.1](user-decisions-v1.1.md)。
+
 本压缩包仅包含 AIOps 平台重构相关的规划、公共契约与任务书，不含任何代码、数据库迁移、接口定义、前端文件、部署脚本或历史实现文档。
 
 - 文档来源：`basic` 工作树当前内容（分支 `basic`，提交 `35bd7ff0e95db32528b019780e63b7383e026e57`，包含该工作树内尚未提交的规划与任务书修改）
-- 当前工作区：`docs/` 下 34 份 Markdown 文档（19 份规划/契约、15 份任务书，另有本说明）；新增[技术栈复审](stack-review-v1.md)、[职责与数据关联检查表](module-boundaries-v1.md)、[全平台总体架构规划](platform-architecture-v1.md)、[部署架构规划](deployment-architecture-v1.md)及[部署明细与验收清单](deployment-details-v1.md)。下列压缩包信息、来源状态和 `versions.json` 为原始快照，非当前发布清单。
+- 当前工作区：`docs/` 下 35 份 Markdown 文档（20 份规划/契约、15 份任务书，另有本说明）；新增[技术栈复审](stack-review-v1.md)、[职责与数据关联检查表](module-boundaries-v1.md)、[全平台总体架构规划](platform-architecture-v1.md)、[部署架构规划](deployment-architecture-v1.md)及[部署明细与验收清单](deployment-details-v1.md)。下列压缩包信息、来源状态和 `versions.json` 为原始快照，非当前发布清单。
 - 原压缩包文件条目：31 个（另含本说明和 `versions.json`）
 - 原始文档大小：126.17 KiB
 - 目录结构：保留 `docs/` 与 `docs/tasks/` 的原始相对位置，文档间链接可直接使用
@@ -12,6 +14,7 @@
 
 | 文档 | 内容 | 来源状态 |
 |---|---|---|
+| [design-review-v1.1.md](design-review-v1.1.md) | 全平台模块设计修订与验收索引（R01～R26） | 设计已修订，待实测 |
 | [basic-v1-plan.md](../01-T00-基础平台/basic-v1-plan.md) | Platform · Basic V1.0 实施计划 | 含未提交修改 |
 | [basic-v1.md](../01-T00-基础平台/basic-v1.md) | AIOps 平台基础能力建设 · Basic V1.0 | 已提交且无改动 |
 | [module-contract-v1.md](module-contract-v1.md) | 平台模块接入规范 v1 | 已提交且无改动 |
@@ -22,7 +25,7 @@
 | [basic-identity-v1.md](../01-T00-基础平台/basic-identity-v1.md) | Platform 服务身份与凭据引用 v1 | 已提交且无改动 |
 | [basic-observability-contract-v1.md](../03-T02-可观测性与监控/basic-observability-contract-v1.md) | Observability 公共接入契约 v1 | 已提交且无改动 |
 | [basic-service-identity-v1.md](../01-T00-基础平台/basic-service-identity-v1.md) | 服务身份与 mTLS 契约 v1 | 已提交且无改动 |
-| [aiops-data-contract-v1.md](../07-T06-智能运维/aiops-data-contract-v1.md) | 智能运维 V1 · 证据与故障轮次契约（提案） | 未提交新文档 |
+| [aiops-data-contract-v1.md](../07-T06-智能运维/aiops-data-contract-v1.md) | 智能运维 V1 · 证据与故障轮次契约（设计已签收） | 未提交新文档 |
 | [aiops-intelligent-analysis-v1.md](../07-T06-智能运维/aiops-intelligent-analysis-v1.md) | 智能运维 V1 · 从告警到可核验的分析 | 未提交新文档 |
 | [aiops-evaluation-v1.md](../07-T06-智能运维/aiops-evaluation-v1.md) | 智能运维 V1 · AI 效果评估与工具验证 | 未提交新文档 |
 | [delivery-design-v1.md](../05-T04-持续集成与交付/delivery-design-v1.md) | 交付中心设计记录：项目、构建与触发 | 未提交新文档 |

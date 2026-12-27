@@ -6,7 +6,7 @@ from bootstrap import private,cert
 from test_asset import grant
 
 GOLANG='golang@sha256:a446c5af8caa4baa7ca94c57ed5c790ad749df3e5795c2fbf429c54c6488655a'
-ADDRESS='https://lab.example.test/demo.git'
+ADDRESS='https://lab.example.test/sample.git'
 
 
 def start_bridge(test):
@@ -23,7 +23,7 @@ def start_bridge(test):
 
 def mirror(test,a,g):
     host='repo-'+uid()[:8]
-    if DEPLOY.name not in ('aiops-check','aiops-demo'):
+    if DEPLOY.name != 'aiops-check':
         raise RuntimeError('Isolated Git fixtures only')
     name=DEPLOY.name+'-'+host
     repo=DEPLOY.where/'lab'/host
@@ -34,9 +34,9 @@ def mirror(test,a,g):
     git('init','-q','-b','main')
     git('remote','add','origin',ADDRESS)
     for i in [1,2]:
-        (repo/'main.go').write_bytes(f'package main\n\nfunc main() {{ println("demo-{i}") }}\n'.encode())
+        (repo/'main.go').write_bytes(f'package main\n\nfunc main() {{ println("sample-{i}") }}\n'.encode())
         git('add','main.go')
-        git('commit','-qm','Demo '+str(i))
+        git('commit','-qm','Test build '+str(i))
         git('tag','v'+str(i))
     head=git('rev-parse','HEAD')
     git('checkout','-qb','unsupported')

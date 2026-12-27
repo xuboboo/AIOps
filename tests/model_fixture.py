@@ -1,16 +1,18 @@
-"""A real local model behind a recording front, for model readings.
+"""A real local model behind a recording front, for acceptance tests of model readings.
 
-llama.cpp serves the same Qwen 0.5B weights the local demo uses. A recording
-proxy takes the place and the name of the deployment's own inference server and
-forwards to the model on an isolated internal network, so a test can read what
-exactly left the platform, and that nothing left it when a reading was stopped.
-Only for the disposable acceptance project.
+llama.cpp serves Qwen 0.5B weights downloaded for this isolated test only. A
+recording proxy takes the place and the name of the deployment's own inference
+server and forwards to the model on an isolated internal network, so a test can
+read what exactly left the platform, and that nothing left it when a reading
+was stopped. Only for the disposable acceptance project.
 """
 
 import hashlib
 import json
+import shutil
 import subprocess
 import time
+import urllib.request
 
 from client import DEPLOY, ROOT
 from d0 import LOCAL, POSTGRES, go_environment, run
@@ -23,6 +25,7 @@ LLAMA = "aiops-check-llama"
 FRONT = "aiops-check-model-front"
 PLATFORM = "aiops-check-platform-1"
 MODEL_ID = "qwen2.5-0.5b"
+WEIGHTS_URL = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 
 
 def docker(*args, check=True):
@@ -52,7 +55,15 @@ def start_model():
         raise ValueError("requires disposable project")
     weights = ROOT / ".local/llm/qwen.gguf"
     if not weights.exists():
-        raise RuntimeError("model weights are missing; run scripts/local_inference.py once")
+        weights.parent.mkdir(parents=True, exist_ok=True)
+        partial = weights.with_suffix(".partial")
+        with urllib.request.urlopen(WEIGHTS_URL, timeout=180) as source, partial.open("wb") as target:
+            shutil.copyfileobj(source, target)
+        with partial.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != SHA:
+                partial.unlink(missing_ok=True)
+                raise RuntimeError("model checksum mismatch")
+        partial.replace(weights)
     with weights.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != SHA:
             raise RuntimeError("model checksum mismatch")

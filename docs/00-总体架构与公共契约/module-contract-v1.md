@@ -1,5 +1,9 @@
 # 平台模块接入规范 v1
 
+## V1.1 接入约束
+
+涉及写入的模块须声明规范目标范围和操作 ID；支持时间线的来源提供授权分页摘要，不能直接开放审计库。 参见[跨模块规则](module-boundaries-v1.md)。
+
 适用单机 Docker Compose。以交付为第一个独立模块。本文是目标契约；示例和离线检查器可用，运行时注册、网关生成、权限接口及服务拆分需按下文实施。
 
 **验收目标：修改交付的制品规则、OTA 流程或任务表，只构建并重启 delivery；Platform 镜像摘要和容器启动时间保持不变。**
@@ -25,16 +29,16 @@ Platform 负责身份、授权决策、公共配置、凭据授权及审计接�
 
 ## 3. 请求与身份契约
 
-网关按完整路径段转发并保留原 URI。例如 `GET /api/delivery/v1/releases` → `http://delivery:8080/api/delivery/v1/releases`。只暴露网关端口，清除客户端伪造的身份头，生成或传递 request_id。健康探针只走内网。入站 Webhook 使用独立精确路由，验证来源、认证及事件防重。T04 校验仓库与流水线绑定，T05 校验接入源及获准目标范围，不要求告警绑定代码仓库；两者均不得放开整个业务前缀。
+网关按完整路径段转发并保留原 URI。例如 `GET /api/delivery/v1/releases` → `http://delivery:8080/api/delivery/v1/releases`。默认经网关统一入口访问（默认 Web 端口 HTTP 直出，不强制 443/TLS）；开发/联调可按需直连模块端口。网关清除客户端伪造的身份头，生成或传递 request_id。健康探针只走内网。入站 Webhook 使用独立精确路由，验证来源、认证及事件防重。T04 校验仓库与流水线绑定，T05 校验接入源及获准目标范围，不要求告警绑定代码仓库；两者均不得放开整个业务前缀。
 
-用户携带平台访问令牌。v1 目标接口：模块以独立服务身份经内部 TLS 请求 `POST /internal/platform/v1/authorize`，Authorization 传用户 Bearer，服务身份由双向 TLS 确认。查看发布记录示例 `{"permission":"delivery.release.read","resource":{"type":"release","id":"r1"}}`。实际发布、回滚按 [T04 联合授权](../05-T04-持续集成与交付/T04-delivery.md) 校验，不得用单项读取权限替代。平台核验令牌、会话、模块启用状态、服务权限命名空间及授权范围，返回 `{ "allow":true,"subject":"u1","request_id":"r1" }`。资源归属由模块按实际记录复核；每个资源一个归属组，同一资源可授权多个组和组内多人，禁止凭客户端声明或菜单授权。后台任务用独立受限服务身份，保留发起人，发布前重验授权。
+用户携带平台访问令牌。v1 目标接口：模块以独立服务身份经内部 HTTP/S 请求 `POST /internal/platform/v1/authorize`，Authorization 传用户 Bearer，服务身份由服务 Token/身份头确认（mTLS 为可选生产加固）。查看发布记录示例 `{"permission":"delivery.release.read","resource":{"type":"release","id":"r1"}}`。实际发布、回滚按 [T04 联合授权](../05-T04-持续集成与交付/T04-delivery.md) 校验，不得用单项读取权限替代。平台核验令牌、会话、模块启用状态、服务权限命名空间及授权范围，返回 `{ "allow":true,"subject":"u1","request_id":"r1" }`。资源归属由模块按实际记录复核；每个资源一个归属组，同一资源可授权多个组和组内多人，禁止凭客户端声明或菜单授权。后台任务用独立受限服务身份，保留发起人，发布前重验授权。
 
 缺少或无效身份返回 401，权限不足 403，不可见资源按 404，版本冲突 409，授权服务不可用 503 并拒绝操作。错误统一 `{ "code":"delivery.release.conflict","message":"版本已冻结","request_id":"r1" }`。创建发布等写入要求 Idempotency-Key，按主体、操作和键去重，同键不同请求体返回 409。配置和凭据按模块与组授权范围控制，只保存引用，秘密不写入清单、审计、队列和构建日志。
 
 ## 4. 数据、事件与单机运行
 
 - 共用 PostgreSQL 实例，独立 schema、迁移账号及最小权限运行账号。禁止跨模块写表、联表、外键。Redis 键和对象路径以模块、资源类型和资源 ID 隔离，读取前复核授权；RabbitMQ 按模块限制发布与消费权限。调用其他服务设置超时，仅幂等操作有限重试。
-- 事件名 `<id>.<资源>.<动作>.v1`，如 `delivery.release.published.v1`。信封必含 event_id、type、occurred_at（UTC）、actor、request_id、resource_id、data。重要变更及审计同事务写本模块 outbox，提交后投递，消费者按 event_id 去重，失败有限重试后进死信。审计记录动作、对象、结果和脱敏差异，拒绝及失败也单独留痕。消费端核对来源与命名空间。
+- 事件名 `<id>.<资源>.<动作>.v1`，如 `delivery.release.published.v1`。信封必含 event_id、type、occurred_at（UTC）、actor、request_id、resource_id、data。信封 `actor` 由发送模块填已认证的 `service_id`；业务主体（用户或委托用户）由 Platform 按认证上下文生成或校验后覆盖，模块自报的业务 `actor` 不得用于授权判定，见[统一业务审计接收契约](../01-T00-基础平台/basic-business-audit-v1.md)。重要变更及审计同事务写本模块 outbox，提交后投递，消费者按 event_id 去重，失败有限重试后进死信。审计记录动作、对象、结果和脱敏差异，拒绝及失败也单独留痕。消费端核对来源与命名空间。
 - 内网 `GET /healthz` 表示进程存活，`GET /readyz` 检查必需依赖和迁移版本，未就绪返回 503。模块故障只影响自身路由；核心启动不依赖业务模块。单机限制 CPU、内存、日志和并发，Runner 与平台分离，构建容器不得挂载宿主 Docker Socket 或平台密钥。
 - 同一主版本仅新增可选字段；破坏性变更先并行支持新旧版本，消费者迁移后再下线。表结构先扩展、后迁移、最后清理。停用先关入口和调度，再排空任务、停止消费者，保留数据和审计；回滚恢复上一兼容镜像与清单，禁止自动删库。
 

@@ -8,7 +8,8 @@ import PageHeader from '../components/platform/PageHeader.vue'
 import Empty from '../components/platform/Empty.vue'
 import Modal from '../components/platform/Modal.vue'
 import {auth,api,safe,post,put,sync,stamp,notify,type Row} from '../api/platformV1'
-const status=ref<Row>(),catalog=ref<Row>(),nodes=ref<Row[]>([]),delivery=ref<Row[]>([]),tab=ref('modules'),busy=ref(false),error=ref(false),form=ref<Row>()
+const status=ref<Row>(),catalog=ref<Row>(),nodes=ref<Row[]>([]),delivery=ref<Row[]>([]),unknown=ref<Row[]>([]),tab=ref('modules'),busy=ref(false),error=ref(false),form=ref<Row>()
+const unknownForm=ref<Row>(),unknownAction=ref(''),unknownText=ref(''),unknownBusy=ref(false)
 const route=useRoute(),router=useRouter(),target=ref('')
 const modules=computed<Row[]>(()=> (catalog.value?.catalog.manifest||[]).map((m:Row)=>({...m,...status.value?.modules.find((s:Row)=>s.id===m.id)})).filter((m:Row)=>m.state).sort((a:Row,b:Row)=>a.order-b.order))
 const pending=computed(()=>modules.value.filter(m=>m.state==='ready'&&!landing(m.id)&&starter(m).length))
@@ -25,8 +26,8 @@ const pools:Record<string,string>={ops:'运维',build:'构建',release:'发布'}
 async function load(){
  busy.value=true
  error.value=!await safe(async()=>{
-  const [s,c,n,d]=await Promise.all([api<Row>('status'),api<Row>('module-catalog'),api<Row[]>('nodes'),api<Row>('delivery')])
-  status.value=s;catalog.value=c;nodes.value=n;delivery.value=d.modules||[]
+  const [s,c,n,d,u]=await Promise.all([api<Row>('status'),api<Row>('module-catalog'),api<Row[]>('nodes'),api<Row>('delivery'),api<Row>('unknown?page_size=100')])
+  status.value=s;catalog.value=c;nodes.value=n;delivery.value=d.modules||[];unknown.value=u.items||[]
  })
  busy.value=false
 }
@@ -34,6 +35,21 @@ async function load(){
 // event that could not be handed over stays there; only an administrator can
 // ask the module to put it back into the queue.
 async function loadDelivery(){await safe(async()=>{delivery.value=(await api<Row>('delivery')).modules||[]})}
+function openUnknown(u:Row,action:string){unknownForm.value=u;unknownAction.value=action;unknownText.value=''}
+const unknownTitle=computed(()=>unknownAction.value==='propose'?'提交待核验事项证据':'复核待核验事项')
+async function submitUnknown(){
+ if(unknownBusy.value||!unknownForm.value)return
+ const u=unknownForm.value,base='unknown/'+u.kind+'/'+encodeURIComponent(u.case_id)
+ unknownBusy.value=true
+ await safe(async()=>{
+  if(unknownAction.value==='propose')await post(base+'/propose',{evidence:unknownText.value})
+  else if(unknownAction.value==='approve')await post(base+'/approve',{evidence:unknownText.value,note:''})
+  else await post(base+'/reject',{note:unknownText.value})
+  unknownForm.value=undefined;unknownText.value='';await load()
+  notify(unknownAction.value==='approve'?'已通过复核：占用与调度容量已释放':unknownAction.value==='reject'?'提案已驳回':'核验提案已提交，等待另一名管理员复核')
+ })
+ unknownBusy.value=false
+}
 function retry(m:Row){
  if(!confirm('将「'+(m.label||m.id)+'」的 '+m.dead+' 条死信重新排队？内容不被接受的事件会再次进入死信。'))return
  safe(async()=>{await post('delivery/'+m.id+'/retry');notify('已请求重投，模块会在下一次上报时执行');setTimeout(loadDelivery,6000)})
@@ -67,7 +83,7 @@ onMounted(async()=>{await load();fromLink()})
   <div class="card pad"><h3 class="inline"><Boxes/>模块目录</h3><h1 class="mt">v{{catalog.catalog.version}}</h1><p class="muted">上次发布 {{stamp(catalog.catalog.installed_at)}}</p></div>
   <div class="card pad"><h3 class="inline"><Network/>执行节点</h3><h1 class="mt">{{nodes.filter(n=>n.online&&n.enabled).length}} <small>/ {{nodes.length}}</small></h1><p class="muted">在线且已启用</p></div>
  </div>
- <nav class="tabs mt"><button v-for="t in [['modules','模块管理'],['nodes','执行节点'],['delivery','投递状态']]" :key="t[0]" :class="{active:tab===t[0]}" @click="tab=t[0]">{{t[1]}}</button></nav>
+ <nav class="tabs mt"><button v-for="t in [['modules','模块管理'],['nodes','执行节点'],['unknown','待核验'],['delivery','投递状态']]" :key="t[0]" :class="{active:tab===t[0]}" @click="tab=t[0]">{{t[1]}}<template v-if="t[0]==='unknown'&&unknown.length"> · {{unknown.length}}</template></button></nav>
  <section class="card" v-if="tab==='modules'">
   <header class="block-head" v-if="modules.length"><div><h2>业务模块</h2><p class="muted">{{modules.filter(m=>landing(m.id)).length}} / {{modules.length}} 个模块已向你开放{{pending.length?'。服务就绪后，还需要为所在组开通业务入口。':'。点击模块名称进入业务页面。'}}</p></div>
    <router-link class="btn" to="/org/roles?tab=grants">管理组授权</router-link></header>
@@ -104,6 +120,19 @@ onMounted(async()=>{await load();fromLink()})
     <td><button v-if="m.dead>0" class="link" :disabled="m.requeue" @click="retry(m)">{{m.requeue?'等待模块领取':'重投'}}</button></td></tr></tbody></table></div>
   <Empty v-else hint="没有已启用的模块。"/>
  </section>
+ <section class="card" v-else-if="tab==='unknown'">
+  <header class="block-head"><div><h2>待核验的占用与任务</h2><p class="muted">租约过期或执行结果未知后，占用/节点容量不会自动释放。须先由一名管理员提交现场核验证据，再由另一名管理员复核通过；任务原结果保持未知，不伪造成功或失败。</p></div><button @click="load"><RefreshCw/>刷新</button></header>
+  <div class="table-wrap" v-if="unknown.length"><table><thead><tr><th>类型</th><th>模块 / 任务</th><th>占用范围</th><th>进入待核验</th><th>核验提案</th><th>操作</th></tr></thead>
+   <tbody><tr v-for="u in unknown" :key="u.kind+':'+u.case_id"><td><span class="tag warn">{{u.kind==='occupancy'?'资源占用':'执行任务'}}</span></td>
+    <td><strong>{{u.module}}</strong><small>{{u.job_id}}</small></td>
+    <td><small v-for="s in u.scopes||[]" :key="s">{{s}}<br/></small><small v-if="u.reason" class="muted">原因：{{u.reason}}</small></td>
+    <td>{{stamp(u.since)}}</td>
+    <td><template v-if="u.review_id"><strong>{{u.proposed_by_name||u.proposed_by}}</strong><small>{{stamp(u.proposed_at)}}</small><small>{{u.evidence}}</small></template><span v-else class="muted">尚无提案</span></td>
+    <td><template v-if="!u.review_id"><button class="link" @click="openUnknown(u,'propose')">提交核验提案</button></template>
+     <template v-else-if="u.proposed_by===auth.user?.id"><span class="muted">等待另一名管理员复核</span></template>
+     <template v-else><button class="link" @click="openUnknown(u,'approve')">复核通过并释放</button><button class="link" @click="openUnknown(u,'reject')">驳回</button></template></td></tr></tbody></table></div>
+  <Empty v-else title="当前没有待核验的事项" hint="占用租约过期或执行结果未知时，会汇总到这里等待双人核验。"/>
+ </section>
 </template>
 <ModuleAccess v-if="target" :target="target" :modules="modules" @close="closeAccess"/>
 <Modal v-if="node&&jobs" :title="node.name+' · 任务摘要'" readonly wide @close="node=undefined">
@@ -123,5 +152,10 @@ onMounted(async()=>{await load();fromLink()})
  <label>网络区域<input required v-model="form.region"/></label>
  <label>能力（逗号分隔）<input required v-model="form.capabilities"/></label><label>最大并发<input required min="1" max="128" type="number" v-model.number="form.capacity"/></label></div>
  <label>目标或项目 UUID（逗号分隔）<textarea required v-model="form.targets"/></label></div>
+</Modal>
+<Modal v-if="unknownForm" :title="unknownTitle" :busy="unknownBusy" :confirm="unknownAction==='approve'?'通过并释放':unknownAction==='reject'?'驳回提案':'提交提案'" @close="unknownForm=undefined" @submit="submitUnknown">
+ <div class="stack"><p class="muted">{{unknownForm.module}} · {{unknownForm.job_id}}</p><p class="muted">范围：{{(unknownForm.scopes||[]).join('、')}}</p>
+  <p v-if="unknownAction==='approve'" class="warning">确认后：该任务关联的占用与 unknown 调度容量会释放，任务原记录仍为“待核验”，不会改成成功/失败。提交人不能复核自己的提案。</p>
+  <label>{{unknownAction==='reject'?'驳回原因':'现场核验证据'}}<textarea required v-model.trim="unknownText" rows="5" maxlength="2000" placeholder="填写已核实的现场状态、只读证据或操作依据；不要写入密码、令牌或原文日志"></textarea></label></div>
 </Modal>
 </template>

@@ -48,8 +48,16 @@ func ingest(r *Request) any {
 	r.VerifyHook(id)
 	source := r.Fetch("source", id, true)
 	Permit(source.State != "disabled" && source.Data["configured"] == true && OneOf(Str(source.Data, "provider"), "signoz", "webhook"))
+	return ingestPayload(r, source, parseIncoming(r))
+}
+
+func parseIncoming(r *Request) incoming {
 	var body incoming
 	Require(json.Unmarshal(r.Raw(), &body) == nil && len(body.Alerts) > 0 && len(body.Alerts) <= 100 && body.Truncated == 0, "回调需包含完整的 1 至 100 条告警")
+	return body
+}
+
+func ingestPayload(r *Request, source Record, body incoming) any {
 	results := []M{}
 	for index, entry := range body.Alerts {
 		labels := entry.Labels

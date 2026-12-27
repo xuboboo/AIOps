@@ -12,7 +12,10 @@
   ],
   "callbacks": [
     "/hooks/delivery/git",
-    "/hooks/delivery/ota"
+    "/hooks/delivery/ota",
+    "/hooks/delivery/ota-project/packages",
+    "/hooks/delivery/ota-project/transition",
+    "/hooks/delivery/ota-project/reports"
   ],
   "permissions": [
     "delivery.project.create",

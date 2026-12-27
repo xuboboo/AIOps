@@ -39,7 +39,14 @@ func (t Target) Items(peer string) []p.Item {
 func (t Target) Verify(peer string, srv, account Record) {
 	Permit(OneOf(peer, "automation", "bastion", "delivery") && srv.Group == t.Group && account.Group == t.Group)
 	Check(srv.Kind == "server" && account.Kind == "account" && srv.ID == t.Host.Server && account.ID == t.Host.Account && srv.Revision == t.HostRevision && account.Revision == t.AccountRevision, "目标版本已变化，请重新确认")
-	Check(srv.State == "active" && account.State == "active" && srv.Data["test"] == true && srv.Data["environment"] == "测试", "仅允许启用的测试资产")
+	Check(srv.State == "active" && account.State == "active", "仅允许启用的资产")
+	// Automation stays test-only. Delivery now accepts operator-configured
+	// production server/account pairs through the release permission and the
+	// account's explicit "delivery" purpose; bastion is governed by its own
+	// policy, approval and host attestation below.
+	if peer == "automation" {
+		Check(srv.Data["test"] == true && srv.Data["environment"] == "测试", "仅允许启用的测试资产")
+	}
 	Check(srv.Data["region"] == t.Host.Region && srv.Data["address"] == t.Host.Address && srv.Data["port"] == float64(t.Host.Port), "目标身份或网络区域不符")
 	Permit(account.Data["resource_id"] == srv.ID && account.Name == t.Host.User && slices.Contains(Strings(account.Data, "purposes"), peer))
 }

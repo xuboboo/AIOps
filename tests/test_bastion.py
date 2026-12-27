@@ -1,7 +1,9 @@
 """T10 restricted Web SSH and SFTP. All destinations live on private disposable networks."""
 import base64
 import hashlib
+import time
 import unittest
+import uuid
 from datetime import datetime,timedelta,timezone
 import asyncio
 from websockets.asyncio.client import connect
@@ -271,6 +273,131 @@ class Bastion(unittest.TestCase):
         self.assertEqual(2,sum(v['sha256']==hashlib.sha256(body).hexdigest() for v in logs))
         self.assertNotIn(good['data'],encode(logs))
         print('SFTP',entry['session_id'],self.u.trace)
+
+    def interactive_policy(self):
+        a,g,u=self.a,self.g,self.u
+        self.host=h=LabHost(self,a,u,g,module='bastion',interactive=True)
+        ops(a,g,'server',h.server,'read configure apply approve history audit terminate')
+        ops(a,g,'account',h.account,'read use approve')
+        self.actions=['connect','command','list','upload','download']
+        self.policybody=dict(**h.entry,state='active',mode='ssh',operations=self.actions,max_seconds=240,
+            idle_seconds=30,recording=True,retention_days=1,starts_at=date(-180),ends_at=date(1200),
+            name='SSH 交互测试',file_root='/tmp',deny_commands=[r'(?i)^touch\s+/tmp/denied'])
+        p=u.post(B+'policies',self.policybody)
+        self.pid=p['id']
+        ops(a,g,'policy',self.pid,'manage')
+
+    def send_input(self,ws,text):
+        ws.send(encode(dict(op='input',data=base64.b64encode(text.encode()).decode())))
+
+    def wait_type(self,ws,typ,timeout=10):
+        end=time.time()+timeout
+        while time.time()<end:
+            msg=json.loads(ws.recv(timeout=end-time.time()))
+            if msg.get('type')==typ:
+                return msg
+            if msg.get('type')=='closed':
+                self.fail(f"closed before {typ}: {msg.get('reason')}")
+        self.fail(f"timed out waiting for {typ}")
+
+    def wait_output(self,ws,needle,timeout=10):
+        end=time.time()+timeout
+        out=''
+        while time.time()<end:
+            msg=json.loads(ws.recv(timeout=end-time.time()))
+            if msg.get('type')=='output':
+                out+=base64.b64decode(msg.get('data','')).decode('utf-8','replace')
+            elif msg.get('type')=='closed':
+                self.fail(f"closed before output: {msg.get('reason')} / {out[-200:]}")
+            if needle in out:
+                return out
+        self.fail(f"missing {needle!r} in {out[-300:]!r}")
+
+    def wait_download(self,ws,transfer):
+        data=bytearray()
+        end=time.time()+15
+        while time.time()<end:
+            msg=json.loads(ws.recv(timeout=end-time.time()))
+            if msg.get('type')=='file.chunk' and msg.get('id')==transfer:
+                data.extend(base64.b64decode(msg.get('data','')))
+            elif msg.get('type')=='file.error':
+                self.fail(msg)
+            elif msg.get('type')=='file.done' and msg.get('id')==transfer:
+                return bytes(data),msg
+        self.fail('timed out waiting for download')
+
+    def wait_closed(self,ws,timeout=10):
+        end=time.time()+timeout
+        try:
+            while time.time()<end:
+                msg=json.loads(ws.recv(timeout=end-time.time()))
+                if msg.get('type')=='closed':
+                    break
+        except (ConnectionClosed,TimeoutError):
+            pass
+        wait_for(lambda:self.reviewer.get(self.path)['ended_at'] is not None,15)
+
+    def test_interactive_ssh(self):
+        self.interactive_policy()
+        self.connect_right('connect command list upload download playback')
+        entry=self.issue()
+        ws=self.open(entry)
+        self.send_input(ws,'echo AIOPS_SSH_OK\r')
+        self.wait_output(ws,'AIOPS_SSH_OK')
+        self.send_input(ws,'echo $((40+2))\r')
+        self.wait_output(ws,'42')
+
+        # A blocked command is recorded but never reaches the remote side.
+        self.send_input(ws,'touch /tmp/denied\r')
+        self.wait_output(ws,'已阻断')
+
+        # Chunked SFTP upload/list/download share the interactive connection.
+        body=(bytes(range(256))*1100)
+        name='probe-'+uuid.uuid4().hex[:8]+'.bin'
+        upload=dict(transfer_id=str(uuid.uuid4()),name=name,size=len(body))
+        ws.send(encode(dict(op='upload.start',**upload)))
+        started=self.wait_type(ws,'file.started')
+        self.assertEqual(upload['transfer_id'],started['id'])
+        for off in range(0,len(body),64*1024):
+            ws.send(encode(dict(op='upload.chunk',transfer_id=upload['transfer_id'],offset=off,
+                data=base64.b64encode(body[off:off+64*1024]).decode())))
+            # A second upload chunk must be ordered after the previous chunk.
+        ws.send(encode(dict(op='upload.end',transfer_id=upload['transfer_id'])))
+        done=self.wait_type(ws,'file.done')
+        self.assertEqual(('succeeded',len(body),hashlib.sha256(body).hexdigest()),
+            (done['status'],done['bytes'],done['sha256']))
+        ws.send(encode(dict(op='list',name='.')))
+        listing=self.wait_type(ws,'file.list')
+        names=[x['name'] for x in listing['items']]
+        self.assertIn(name,names)
+        self.assertNotIn('denied',names)
+        self.assertNotIn('denied',[x for x in names if x.startswith('denied')])
+        transfer=str(uuid.uuid4())
+        ws.send(encode(dict(op='download',transfer_id=transfer,name=name)))
+        got,finished=self.wait_download(ws,transfer)
+        self.assertEqual(body,got)
+        self.assertEqual('succeeded',finished['status'])
+        self.assertEqual(hashlib.sha256(body).hexdigest(),finished['sha256'])
+
+        self.send_input(ws,'exit\r')
+        self.wait_closed(ws)
+        wait_for(lambda:self.u.get(self.path)['recorded'],15)
+        commands=self.u.get(B+'commands?session='+entry['session_id']+'&page_size=100')['items']
+        self.assertTrue(any(c['command']=='echo $((40+2))' and c['decision']=='allowed' for c in commands))
+        blocked=[c for c in commands if c['decision']=='blocked']
+        self.assertTrue(blocked)
+        self.assertEqual('touch /tmp/denied',blocked[0]['command'])
+        logs=self.u.get(self.path+'/operations?page_size=100')['items']
+        uploads=[x for x in logs if x['kind']=='upload' and x['status']=='succeeded']
+        downloads=[x for x in logs if x['kind']=='download' and x['status']=='succeeded']
+        self.assertTrue(uploads and downloads)
+        self.assertEqual(hashlib.sha256(body).hexdigest(),uploads[0]['sha256'])
+        casts=self.u.post(self.path+'/playback',{})
+        self.assertEqual(hashlib.sha256(casts['data'].encode()).hexdigest(),casts['digest'])
+        self.assertIn('AIOPS_SSH_OK',casts['data'])
+        self.assertIn('echo $((40+2))',casts['data'])
+        self.assertEqual(1,len([x for x in commands if x['command']=='touch /tmp/denied']))
+        print('INTERACTIVE',entry['session_id'],len(body),casts['digest'])
 
 
 if __name__=='__main__':

@@ -1,5 +1,7 @@
 # 统一业务审计接收契约 v1
 
+> **V1.1 回填口径（2026-12-23）**：按[用户决策覆盖记录 V1.1](../00-总体架构与公共契约/user-decisions-v1.1.md)执行——默认 Web 端口 HTTP 直出、不强制 443/SSL；内部 mTLS 为可选生产加固（开发默认 HTTP + 服务 Token/身份头）；出站首期默认允许；执行池首期同机逻辑隔离；Langfuse 不设额外限制；T07 底座为 WeKnora。本文与上述冲突的旧表述以本口径及覆盖记录为准。
+
 ## 入口与身份
 
 Platform 提供 `POST /internal/platform/v1/audit/events`。调用必须使用模块服务身份。开发和正式环境均通过 8443 mTLS 绑定 `service_id`，不接受服务令牌代替。网关清除客户端伪造的身份头，`module`、`service_id`、`request_id` 和委托主体从认证上下文或受信请求上下文取得。

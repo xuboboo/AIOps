@@ -15,13 +15,17 @@ from upgrade import target
 
 class Console:
     def __init__(self, port, username="admin"):
-        self.d = target(port)
-        self.origin = f"https://127.0.0.1:{port}"
+        gateway = target(port)
+        self.d = gateway.deployment
+        self.origin = f"{gateway.scheme}://{gateway.host}:{port}"
         self.base = self.origin + "/api/v1/"
-        ctx = ssl.create_default_context(cafile=str(self.d.where / "secrets/ca/tls.crt"))
-        self.http = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)
-        )
+        if gateway.scheme == "https":
+            ctx = ssl.create_default_context(cafile=str(self.d.where / "secrets/ca/tls.crt"))
+            self.http = urllib.request.build_opener(
+                urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)
+            )
+        else:
+            self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.token, self.session = "", ""
         secret = (self.d.where / "secrets/install/admin-password").read_text(
             encoding="utf-8"
@@ -29,6 +33,10 @@ class Console:
         data = self.call(
             "POST", "auth/login", dict(username=username, password=secret)
         )
+        if data.get("must_change_password"):
+            raise RuntimeError(
+                "The initial password must be changed in the browser before command-line tools can use this account"
+            )
         self.token, self.session = data["access_token"], data["session_id"]
 
     def call(self, method, path, body=None):

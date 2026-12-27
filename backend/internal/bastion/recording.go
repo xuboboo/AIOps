@@ -2,15 +2,20 @@ package bastion
 
 import (
 	"bytes"
+	"fmt"
 	"github.com/xuboboo/AIOps/backend/pkg/infra"
 	. "github.com/xuboboo/AIOps/backend/pkg/module"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
+	"strconv"
 	"time"
 )
 
 // The recording is an asciicast v2 of validated input and typed remote
 // responses. Neither keystrokes nor file bytes are recorded.
 func cast(r *Request, row M) []byte {
+	if Str(row, "mode") == "ssh" {
+		return castTerminal(r, row)
+	}
 	var b bytes.Buffer
 	enc := func(v any) { b.Write(JSON(v)); b.WriteByte('\n') }
 	start := row["started_at"].(time.Time)
@@ -28,6 +33,42 @@ func cast(r *Request, row M) []byte {
 	}
 	frame(row["ended_at"].(time.Time), "closed: "+Str(row, "reason"))
 	return b.Bytes()
+}
+
+// castTerminal replays the complete interactive byte stream captured for an
+// SSH session. Input events are stored separately so the audit trail still
+// retains the submitted keyboard input; output events render the screen.
+func castTerminal(r *Request, row M) []byte {
+	var b bytes.Buffer
+	enc := func(v any) { b.Write(JSON(v)); b.WriteByte('\n') }
+	cols, rows := intValue(row["cols"], 92), intValue(row["rows"], 20)
+	enc(M{"version": 2, "timestamp": row["started_at"].(time.Time).Unix(), "width": cols, "height": rows, "title": "AIOps SSH " + Str(row, "id")})
+	for _, e := range r.Rows("SELECT offset_ms,direction,data FROM terminal_events WHERE session_id=$1 ORDER BY seq", row["id"]) {
+		data, _ := e["data"].([]byte)
+		if len(data) == 0 {
+			continue
+		}
+		offset := float64(e["offset_ms"].(int64)) / 1000
+		enc([]any{offset, Str(e, "direction"), string(data)})
+	}
+	return b.Bytes()
+}
+
+func intValue(v any, fallback int) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int32:
+		return int(n)
+	case int64:
+		return int(n)
+	case uint32:
+		return int(n)
+	}
+	if n, err := strconv.Atoi(fmt.Sprint(v)); err == nil {
+		return n
+	}
+	return fallback
 }
 func playback(r *Request) any {
 	row := sessionRow(r, r.Resource, true)

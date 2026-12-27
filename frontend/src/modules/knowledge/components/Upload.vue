@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref} from 'vue'
-import {post,put,ApiError, type Row} from '../../../api/platformV1'
+import {post,put,ApiError,newId, type Row} from '../../../api/platformV1'
 import Modal from '../../../components/platform/Modal.vue'
 const props=defineProps<{url:string,folders:Row[],docs:Row[],manage:boolean}>()
 const emit=defineEmits(['close','done'])
@@ -35,7 +35,7 @@ async function upload(){
      const v=await put(props.url+'/documents/'+found.id,{name,base:found.version,text,summary:'重新导入'})
      found.version=v.version
     }else{
-     if(found)name=name.replace(/\.(md|txt)$/i,'-'+crypto.randomUUID().slice(0,6)+'.$1')
+     if(found)name=name.replace(/\.(md|txt)$/i,'-'+newId().slice(0,6)+'.$1')
      const v=await post(props.url+'/documents',{name,folder,format,text,summary:'导入原件'})
      docs.push({...v,name,folder})
     }

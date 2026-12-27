@@ -17,8 +17,8 @@ const hints:Row={incidents:'按故障轮次查看触发情况、确认状态和�
 const levels:Row={critical:'紧急',error:'严重',warning:'警告',info:'提示'}
 const modes:Row={test:'测试',disabled:'停用',active:'启用'}
 const states:Row={active:'活动告警',unacknowledged:'待确认',acknowledged:'已确认未恢复',failed:'通知异常',recovered:'已恢复',closed:'已关闭'}
-const kinds:Row={signoz:'SigNoz',webhook:'通用 Webhook',automation:'自动化故障',delivery:'交付或终端异常'}
-const methods:Row={bearer:'Bearer 令牌',timestamp_hmac:'时间戳与 HMAC 签名',hmac:'HMAC-SHA256 签名'}
+const kinds:Row={signoz:'SigNoz',webhook:'通用 Webhook',automation:'自动化故障',delivery:'交付或终端异常',alertmanager:'Alertmanager（内置受管）'}
+const methods:Row={bearer:'Bearer 令牌',timestamp_hmac:'时间戳与 HMAC 签名',hmac:'HMAC-SHA256 签名',managed:'平台托管'}
 const actions:Row={ack:'确认告警',claim:'认领',assign:'转派',recover:'核验恢复',close:'关闭本轮',note:'处置说明',ticket:'转工单',fire:'首次触发',repeat:'持续触发',late:'迟到信号',notify:'通知',mute:'静默',route_error:'路由异常'}
 const notices:Row={sent:'已投递',failed:'失败',pending:'等待投递',expired:'已过期'}
 const forms:Row={source:'登记来源',rule:'引用外部规则',configure:'接入认证',silence:'限时静默',receipts:'接收与演练记录',edit:'规则通知与状态'}
@@ -71,8 +71,8 @@ function open(type:string,v:Row={}){dialog.value=type;form.value=v}
 function launch(){
  if(page==='sources')open('source',{name:'',provider:'webhook',environment:'测试',group_id:groups.value[0]?.id})
  if(page==='rules')safe(async()=>{
-  sources.value=await all(root+'sources')
-  open('rule',{name:'',source_id:permitted.value[0]?.id,external_id:'',metric:'',severity:'warning',operator:'gt',duration_seconds:300,threshold:90,recovery:80,unit:'%',escalation_minutes:0,channels:[]})
+   sources.value=await all(root+'sources')
+   open('rule',{name:'',source_id:permitted.value[0]?.id,external_id:'',metric:'',severity:'warning',operator:'gt',duration_seconds:300,threshold:90,recovery:80,unit:'%',escalation_minutes:0,channels:[],recurrence_window_seconds:86400})
   await loadTargets()
  })
 }
@@ -99,7 +99,7 @@ function changeState(v:Row,state:string){
  safe(async()=>{await put(root+'sources/'+v.id,{state,revision:v.revision});await load(list.value.page)},'接入状态已更新')
 }
 function editRule(v:Row){
- safe(async()=>{await getChannels(v.group_id);open('edit',{id:v.id,state:v.state,revision:v.revision,channels:v.data.channels||[],escalation_minutes:v.data.escalation_minutes})})
+ safe(async()=>{await getChannels(v.group_id);open('edit',{id:v.id,state:v.state,revision:v.revision,channels:v.data.channels||[],escalation_minutes:v.data.escalation_minutes,recurrence_window_seconds:v.data.recurrence_window_seconds??86400})})
 }
 function receipts(id:string){
  safe(async()=>{const data=await api(root+'sources/'+id+'/receipts?page_size=100');open('receipts',{id,items:data.items})})
@@ -184,7 +184,7 @@ onMounted(async()=>{await load();await detail()})
  <div class="table-wrap" v-else><table>
   <thead><tr><th>规则</th><th>类型</th><th>来源规则 ID</th><th>环境与目标</th><th>来源条件</th><th>状态</th><th>操作</th></tr></thead>
   <tbody><tr v-for="v in list.items" :key="v.id"><td>{{v.name}}<small>{{levels[v.data.severity]}}</small></td><td>只接收</td><td>{{v.data.external_id}}</td><td>{{v.data.environment}} · {{short(v.data.target_id)}}</td>
-   <td>{{v.data.metric}} {{opts[v.data.operator]}} {{v.data.threshold}}{{v.data.unit}}<small>持续 {{v.data.duration_seconds}} 秒</small></td>
+   <td>{{v.data.metric}} {{opts[v.data.operator]}} {{v.data.threshold}}{{v.data.unit}}<small>持续 {{v.data.duration_seconds}} 秒 · 复发窗口 {{v.data.recurrence_window_seconds??86400}} 秒</small></td>
    <td>{{modes[v.state]}}<small v-if="v.data.silences.length">{{v.data.silences.length}} 个静默窗口</small></td>
    <td><div v-if="allowed('rule.manage',v.id)" class="toolbar">
     <button class="icon" title="规则状态与通知" @click="editRule(v)"><Settings/></button>
@@ -205,10 +205,12 @@ onMounted(async()=>{await load();await detail()})
    <span>首次触发　{{stamp(current.since)}}</span><span>最近触发　{{stamp(current.last_seen)}}</span>
    <span>确认时间　{{stamp(current.ack_at)}}</span><span>恢复时间　{{stamp(current.recovered_at)}}</span>
    <span>累计次数　{{current.count}}</span><span>处理人　{{short(current.handler)}}</span>
+   <span>轮次规则版本　V{{current.rule_version??incident.rule_version??1}}</span><span>复发窗口　{{current.recurrence_window_seconds??86400}} 秒</span>
   </div>
   <div class="toolbar"><button type="button" v-for="k in controls" :key="k" @click="open(k)" :class="{primary:k==='claim'}">{{actions[k]}}</button>
    <button v-if="incident.linked&&auth.nav.some(n=>n.module==='itsm')" type="button" @click="router.push({path:'/itsm/tickets',query:{incident_id:incident.id}})">关联工单<ArrowUpRight/></button>
-   <button v-if="auth.nav.some(n=>n.module==='aiops')" type="button" @click="router.push({path:'/aiops/assistant',query:{incident:incident.id,episode:current.id}})">只读分析<ArrowUpRight/></button>
+  <button v-if="auth.nav.some(n=>n.module==='aiops')" type="button" @click="router.push({path:'/aiops/assistant',query:{incident:incident.id,episode:current.id}})">只读分析<ArrowUpRight/></button>
+  <button v-if="auth.nav.some(n=>n.module==='automation'&&n.path==='autonomy')" type="button" @click="router.push({path:'/automation/autonomy',query:{group:incident.group_id,incident:incident.id,episode:current.id}})">AI 自主处置<ArrowUpRight/></button>
   </div>
   <h2>轮次与处置</h2>
   <div class="toolbar"><button type="button" v-for="e in incident.episodes" :key="e.id" :class="{primary:e.id===current.id}" @click="router.replace({path:route.path,query:{id:incident?.id,episode:e.id}})">{{short(e.id)}} · {{stamp(e.since)}}</button></div>
@@ -268,6 +270,8 @@ onMounted(async()=>{await load();await detail()})
   </template>
   <label v-else>状态<select v-model="form.state"><option value="active">启用</option><option value="disabled">停用</option></select></label>
   <label>未确认升级时间（分钟，0 关闭）<input type="number" min="0" max="1440" v-model.number="form.escalation_minutes"></label>
+  <label>复发关联窗口（秒，86400 = 24 小时，0 = 每次恢复后新建）<input required type="number" min="0" max="31622400" step="1" v-model.number="form.recurrence_window_seconds"></label>
+  <p class="notice full">间隔小于窗口 W 时沿用原故障事件并新增轮次；达到或超过 W 时新建事件与新轮次。调整窗口只对之后开启的轮次生效，已开启轮次的窗口与规则版本保持固定。</p>
   <CheckList class="full" :items="channels" title="站内通知以外的可用渠道" v-model="form.channels"/>
  </div>
  <div v-else-if="dialog==='silence'" class="fields">

@@ -22,7 +22,7 @@ func issue(r *Request) any {
 	require(r, rec.Group, items...)
 	linked(r, rec.Group, Str(a, "ticket_id"), Str(a, "incident_id"), v.Ticket)
 	target := targetv1.Resolve(r, v.Server, v.Account, rec.Group)
-	Check(v.Mode == "readonly" && target.Host.User == "viewer" || v.Mode == "files" && target.Host.User == "exchange", "账号用途不匹配")
+	Check(v.Mode == "ssh" && target.Host.User != "" || v.Mode == "readonly" && target.Host.User == "viewer" || v.Mode == "files" && target.Host.User == "exchange", "账号用途不匹配")
 	r.Exec("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", v.Server)
 	if !v.Parallel {
 		Check(!r.Exists("SELECT 1 FROM sessions WHERE server_id=$1 AND account_id=$2 AND ended_at IS NULL", v.Server, v.Account), "该账号已有会话")
@@ -39,11 +39,20 @@ func issue(r *Request) any {
 	if until.After(expires) {
 		until = expires
 	}
-	r.Exec(`INSERT INTO sessions(id,application_id,actor,group_id,server_id,account_id,policy_id,request_id,receipt,state,target,authority,
-  operations,expires_at,idle_seconds,ticket_hash,ticket_expires,recording,retain_until)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'issued',$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-		id, r.Resource, r.Subject, rec.Group, v.Server, v.Account, rec.ID, r.ID, r.Identity.Receipt, target, grant, ops, expires, v.Idle, Hash(tok), until, v.Recording, expires.AddDate(0, 0, v.Days))
+	r.Exec(`INSERT INTO sessions(id,application_id,actor,group_id,server_id,account_id,policy_id,request_id,receipt,state,operations,mode,target,authority,
+  expires_at,idle_seconds,ticket_hash,ticket_expires,recording,retain_until)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'issued',$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+		id, r.Resource, r.Subject, rec.Group, v.Server, v.Account, rec.ID, r.ID, r.Identity.Receipt, ops, v.Mode, target, grant, expires, v.Idle, Hash(tok), until, v.Recording, expires.AddDate(0, 0, v.Days))
 	r.Exec("UPDATE applications SET state='consumed',consumed_at=clock_timestamp(),revision=revision+1 WHERE id=$1", r.Resource)
+	mode := "read"
+	if v.Mode == "files" || v.Mode == "ssh" {
+		mode = "write"
+	}
+	occ := acquireSessionOccupancy(r, v.Server, id, rec.Group, grant.Delegation, mode, int(time.Until(expires).Seconds())+30)
+	if occ.ID != "" {
+		r.Exec("UPDATE sessions SET occupancy_id=$1 WHERE id=$2", occ.ID, id)
+	}
+	Check(occ.State != "unknown", "目标存在待核验的资源占用，暂不能建立会话")
 	r.Resource = id
 	r.Status = 201
 	return M{"session_id": id, "ticket": tok, "ticket_expires": until, "expires_at": expires, "mode": v.Mode, "operations": ops, "recording": v.Recording}
@@ -83,7 +92,11 @@ func live(r *Request, row M) Work {
 	r.System("ssh/revalidate", p.SSHCertRequest{Endpoint: target.Host, Job: authority.Manifest.Job, Delegation: authority.Delegation}, &result)
 	Permit(result.Valid)
 	target.Recheck(r, authority)
-	return Work{Lease: Lease{Session: Str(row, "id")}, Delegation: authority.Delegation, Endpoint: target.Host, Mode: v.Mode, Operations: ops}
+	root := v.FileRoot
+	if root == "" {
+		root = "/"
+	}
+	return Work{Lease: Lease{Session: Str(row, "id")}, Delegation: authority.Delegation, Endpoint: target.Host, Mode: v.Mode, Operations: ops, FileRoot: root}
 }
 func sessionRow(r *Request, id string, lock bool) M {
 	q := "SELECT * FROM sessions WHERE id=$1"
@@ -101,8 +114,15 @@ func claim(r *Request) any {
 	Permit(row["ticket_hash"] == Hash(v.Ticket) && row["state"] == "issued")
 	work := live(r, row)
 	work.Secret = Secret()
-	r.Exec(`UPDATE sessions SET gateway_fp=$1,lease_hash=$2,ticket_hash=NULL,state='opening',last_beat=clock_timestamp()
-  WHERE id=$3`, r.FP, Hash(work.Secret), v.Session)
+	cols, rows := v.Cols, v.Rows
+	if cols < 20 || cols > 500 {
+		cols = 92
+	}
+	if rows < 5 || rows > 200 {
+		rows = 20
+	}
+	r.Exec(`UPDATE sessions SET gateway_fp=$1,lease_hash=$2,ticket_hash=NULL,state='opening',last_beat=clock_timestamp(),cols=$4,rows=$5
+   WHERE id=$3`, r.FP, Hash(work.Secret), v.Session, cols, rows)
 	return work
 }
 func lease(r *Request, v Lease) M {
@@ -158,6 +178,7 @@ func finishSession(r *Request, row M, reason string) {
 	}
 	r.Exec("UPDATE operations SET ended_at=clock_timestamp(),status='unknown' WHERE session_id=$1 AND status='pending'", row["id"])
 	r.Exec(`UPDATE sessions SET state=$2,ended_at=clock_timestamp(),reason=$3,ticket_hash=NULL,lease_hash=NULL,next_check=now() WHERE id=$1`, row["id"], state, reason)
+	settleSessionOccupancy(r, row, state, reason)
 }
 func end(r *Request) any {
 	var v Close

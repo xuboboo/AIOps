@@ -17,7 +17,11 @@ func before(r *Request) any {
 	count := r.One("SELECT count(*) n FROM operations WHERE session_id=$1", r.Resource)["n"].(int64)
 	Check(count < 512, "会话操作已达上限")
 	id := NewID()
-	if !Allowed(work.Mode, req.Kind, req.Name, work.Operations) {
+	permitted := Allowed(work.Mode, req.Kind, req.Name, work.Operations)
+	if permitted && work.Mode == "ssh" {
+		_, permitted = SafePath(work.FileRoot, req.Name)
+	}
+	if !permitted {
 		kind := "blocked"
 		if OneOf(req.Kind, "command", "upload", "download", "list") {
 			kind = req.Kind
@@ -52,7 +56,7 @@ func after(r *Request) any {
 	r.Bind(&req)
 	row := lease(r, req.Lease)
 	Permit(row["state"] == "active")
-	live(r, row)
+	work := live(r, row)
 	item := r.One("SELECT kind,label FROM operations WHERE session_id=$1 AND id=$2 AND status='pending' FOR UPDATE", r.Resource, req.ID)
 	Require(OneOf(req.Code, "", "connection", "unknown", "check_failed", "timeout", "stopped", "invalid_result", "file", "policy"), "结果未知")
 	status := "succeeded"
@@ -71,7 +75,11 @@ func after(r *Request) any {
 			Require(validValue(Str(item, "label"), req.Reading), "目标返回值无效")
 			output = strconv.FormatInt(req.Reading.Value, 10) + " " + req.Reading.Unit
 		case "download", "upload":
-			Require(req.Bytes > 0 && req.Bytes <= 256 && Sum.MatchString(req.Digest), "文件校验回执缺失")
+			if work.Mode == "ssh" {
+				Require(req.Bytes >= 0 && req.Bytes <= MaxSSHFileBytes && Sum.MatchString(req.Digest), "文件校验回执缺失")
+			} else {
+				Require(req.Bytes > 0 && req.Bytes <= 256 && Sum.MatchString(req.Digest), "文件校验回执缺失")
+			}
 			output = strconv.Itoa(req.Bytes) + " B"
 		case "list":
 			output = "listed"

@@ -11,14 +11,28 @@ import (
 
 func verifyPlan(r *Request, row M, all bool) Plan {
 	plan := planOf(row)
-	Check(row["reviewer"] != nil && row["actor"] != row["reviewer"] && row["expires_at"].(time.Time).After(Now()), "审批缺失或已过期")
 	actor := As[Authority](row["authority"])
-	reviewer := As[Authority](row["approval"])
-	Permit(actor.Subject == row["actor"] && reviewer.Subject == row["reviewer"] && actor.Group == plan.Group && reviewer.Group == plan.Group)
-	Permit(actor.Manifest.Job == row["id"] && actor.Manifest.Version == row["digest"] && reviewer.Manifest.Version == row["digest"] &&
-		reviewer.Manifest.Job == actor.Manifest.Job+"-approval" && slices.Equal(actor.Manifest.Items, plan.items(r, "execute")) && slices.Equal(reviewer.Manifest.Items, plan.items(r, "approve")))
-	r.Authorize(actor)
-	r.Authorize(reviewer)
+	auto := Str(row, "policy_id") != ""
+	if auto {
+		// Autonomous jobs carry a one-shot child delegation derived from a
+		// two-person armed policy. There is no human reviewer on the job row;
+		// platform liveJob still proves the child parent is armed, unexpired,
+		// not revoked, tied to a live user session and to the exact item set.
+		Check(row["reviewer"] == nil && row["approval"] == nil, "自主处置任务不应带人工审批")
+		Check(row["expires_at"].(time.Time).After(Now()), "自主处置授权已过期")
+		Permit(actor.Subject == row["actor"] && actor.Group == plan.Group && actor.Manifest.Job == row["id"] &&
+			actor.Manifest.Version == row["digest"] && !actor.Manifest.Triggers && slices.Equal(actor.Manifest.Items, plan.items(r, "execute")))
+		Check(r.Exists("SELECT 1 FROM remediation_policies WHERE id=$1 AND group_id=$2 AND template_id=$3", row["policy_id"], plan.Group, plan.Spec.Template), "自主处置策略不存在")
+		r.Authorize(actor)
+	} else {
+		Check(row["reviewer"] != nil && row["actor"] != row["reviewer"] && row["expires_at"].(time.Time).After(Now()), "审批缺失或已过期")
+		reviewer := As[Authority](row["approval"])
+		Permit(actor.Subject == row["actor"] && reviewer.Subject == row["reviewer"] && actor.Group == plan.Group && reviewer.Group == plan.Group)
+		Permit(actor.Manifest.Job == row["id"] && actor.Manifest.Version == row["digest"] && reviewer.Manifest.Version == row["digest"] &&
+			reviewer.Manifest.Job == actor.Manifest.Job+"-approval" && slices.Equal(actor.Manifest.Items, plan.items(r, "execute")) && slices.Equal(reviewer.Manifest.Items, plan.items(r, "approve")))
+		r.Authorize(actor)
+		r.Authorize(reviewer)
+	}
 	_, digest := frozen(r, plan.Spec.Template, plan.Spec.Version)
 	Check(digest == plan.Script, "版本不匹配")
 	if all {
@@ -69,7 +83,7 @@ func step(r *Request) any {
 	Check(row["state"] == "running" && cmd.Value == nil && cmd.Error == "", "步骤状态无效")
 	plan := verifyPlan(r, row, false)
 	index := slices.Index(plan.hostIDs(), cmd.Server)
-	Require(index >= 0 && cmd.Step > 0 && cmd.Step <= len(plan.Program.Checks), "步骤不属于此任务")
+	Require(index >= 0 && cmd.Step > 0 && cmd.Step <= len(plan.Program.Steps()), "步骤不属于此任务")
 	plan.Targets[index].Recheck(r, As[Authority](row["authority"]))
 	Check(r.Exec(`UPDATE outcomes o SET state='running',started_at=clock_timestamp()
  WHERE job_id=$1 AND server_id=$2 AND step=$3 AND state='pending'
@@ -87,11 +101,15 @@ func record(r *Request) any {
 	state := "failed"
 	var value, unit any
 	plan := planOf(row)
-	Require(cmd.Step > 0 && cmd.Step <= len(plan.Program.Checks), "步骤序号无效")
+	steps := plan.Program.Steps()
+	Require(cmd.Step > 0 && cmd.Step <= len(steps), "步骤序号无效")
+	expected := steps[cmd.Step-1]
 	if cmd.Error == "" {
 		v := cmd.Value
-		Require(v != nil && v.Check == plan.Program.Checks[cmd.Step-1] && v.Value >= 0 && (v.Check == "space" && v.Value <= 100 && v.Unit == "%" || v.Check == "uptime" && v.Value <= 3155760000 && v.Unit == "s" ||
-			v.Check == "health" && v.Value == 1 && v.Unit == "ok"), "非预期检查结果")
+		checkValid := v != nil && v.Check == expected.Name && v.Value >= 0 && (v.Check == "space" && v.Value <= 100 && v.Unit == "%" ||
+			v.Check == "uptime" && v.Value <= 3155760000 && v.Unit == "s" || v.Check == "health" && v.Value == 1 && v.Unit == "ok")
+		actionValid := v != nil && expected.Action && v.Check == expected.Name && v.Value == 1 && v.Unit == "ok"
+		Require(expected.Action && actionValid || !expected.Action && checkValid, "非预期检查结果")
 		value, unit, state = v.Value, v.Unit, "succeeded"
 	} else if OneOf(cmd.Error, "unknown", "timeout") {
 		state = "unknown"
@@ -140,6 +158,7 @@ func closeJob(r *Request, row M, state, reason string) {
 		result = "denied"
 	}
 	r.Emit("audit", "job.result", id, M{"action": "job." + state, "resource": M{"type": "job", "id": id}, "result": result, "receipt": row["receipt"], "diff": M{}})
+	settleJobOccupancy(r, row, state)
 }
 func reconcile(s *Server) {
 	for s.Context().Err() == nil {
@@ -160,6 +179,10 @@ func reconcile(s *Server) {
 			for _, j := range jobs {
 				Background(func() { req := s.Background(); req.TX(func() any { syncJob(req, Str(j, "id")); return nil }) })
 			}
+			Background(func() {
+				req := s.Background()
+				req.TX(func() any { reconcileAutonomy(req); return nil })
+			})
 		})
 	}
 }
@@ -171,12 +194,20 @@ func syncJob(r *Request, id string) {
 	row := rows[0]
 	r.ID = Str(row, "request_id")
 	state := Str(row, "state")
+	if OneOf(state, "waiting", "running", "cancelling") && Str(row, "occupancy_id") != "" {
+		occState, ok := renewJobOccupancy(r, id, Str(row, "occupancy_id"))
+		if ok && (occState == "unknown" || occState == "released") {
+			closeJob(r, row, "unknown", "occupancy_"+occState)
+			return
+		}
+	}
 	switch state {
 	case "queued":
 		// If the acknowledgment was lost, first reconcile against the durable
 		// scheduler before re-checking. Its claim guard prevents a second run.
 		var placement p.Placement
 		var blocked bool
+		var occupancyUnknown bool
 		func() {
 			defer func() {
 				if v := recover(); v != nil {
@@ -187,8 +218,22 @@ func syncJob(r *Request, id string) {
 				}
 			}()
 			plan := verifyPlan(r, row, true)
-			placement = r.Dispatch(As[Authority](row["authority"]), plan.hostIDs(), plan.Targets[0].Host.Region, "ops", "ssh-inspection", "")
+			a := As[Authority](row["authority"])
+			occ := acquireJobOccupancy(r, plan, id, a)
+			if occ.ID != "" {
+				r.Exec("UPDATE jobs SET occupancy_id=$1 WHERE id=$2", occ.ID, id)
+				row["occupancy_id"] = occ.ID
+			}
+			if occ.State == "unknown" {
+				occupancyUnknown = true
+				return
+			}
+			placement = r.Dispatch(a, plan.hostIDs(), plan.Targets[0].Host.Region, "ops", "ssh-inspection", "")
 		}()
+		if occupancyUnknown {
+			closeJob(r, row, "unknown", "occupancy_unknown")
+			return
+		}
 		if blocked {
 			closeJob(r, row, "denied", "authorization_or_node")
 			return

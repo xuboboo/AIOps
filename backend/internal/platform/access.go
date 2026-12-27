@@ -15,7 +15,21 @@ func validateItem(c *C, it Item) {
 	parts := strings.Split(it.Permission, ".")
 	Require(permissionRE.MatchString(it.Permission) && len(it.ID) <= 96 && safeName.MatchString(it.ID), "需要有效的权限与具体资源 ID")
 	Permit(parts[0] == c.Peer)
-	Require(parts[1] == it.Type || (it.Type == "group" && parts[2] == "create"), "权限与资源类型不一致")
+	Require(parts[1] == it.Type || (it.Type == "group" && (parts[2] == "create" || globalGroupPermission(it.Permission))), "权限与资源类型不一致")
+}
+
+// Alertmanager runs as one managed instance, so its read/configure/silence
+// capabilities have no per-record resource to bind. These exact permissions
+// are the only non-create capabilities that may be evaluated on a group
+// resource. They still require a role bound to that group and the regular
+// service scope; no other module or action is widened by this exception.
+func globalGroupPermission(permission string) bool {
+	switch permission {
+	case "alert.alertmanager.read", "alert.alertmanager.configure", "alert.alertmanager.silence":
+		return true
+	default:
+		return false
+	}
 }
 
 // A row of effective_access always joins the action and scope on the same binding.

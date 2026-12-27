@@ -22,7 +22,7 @@ const byPage:Record<string,string>={
  overview:'monitor',infrastructure:'monitor',availability:'probe',instances:'instance',models:'instance',
  templates:'template',workbench:'template',jobs:'group',approvals:'template',projects:'project',repositories:'repository',pipelines:'pipeline',builds:'pipeline',
  artifacts:'project',releases:'release',ota:'ota',sources:'source',rules:'rule',incidents:'rule',history:'rule',
- policies:'policy',access:'server',requests:'server',sessions:'server',audit:'server'
+ policies:'policy',access:'server',requests:'server',sessions:'server',audit:'server',commands:'server',bastion:'server'
 }
 export function defaultType(page:string){return byPage[page]||'group'}
 export function selectResource(row:Row){focusResource.value={id:row.id,kind:row.kind,group_id:row.group_id,name:row.name}}

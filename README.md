@@ -6,37 +6,51 @@
 </p>
 
 <p align="center">
-  <a href="#看看实际效果">查看演示</a> ·
-  <a href="#快速开始">开始使用 AIOps</a>
-</p>
-
-<p align="center">
+  <a href="#生产部署">生产部署</a> ·
   <a href="#能做什么">功能一览</a> ·
-  <a href="#更多用法">更多用法</a> ·
+  <a href="#运维与升级">运维与升级</a> ·
   <a href="#文档导航">文档导航</a> ·
   <a href="docs/CHANGELOG.md">更新日志</a>
 </p>
 
 **AIOps 把日常运维操作放进一个工作台。** 可以从一条告警查看资产和指标，生成分析报告，再转工单跟踪处置结果。
 
-## 看看实际效果
+> **当前状态（2026-12-27）**：根目录 V1.1 重设计文档已同步到 [`docs/`](docs/README.md)；**本地 demo 部署及演示素材已移除**。生产部署入口为根 [compose.yaml](compose.yaml)：22 个服务的全栈已在隔离项目实测启动，附 BOM 校验、**内置受管 Alertmanager**（页面配置分组/抑制降噪/静默并热加载，真实告警→事件端到端）、平台备份/隔离恢复、写占用/unknown 双人收口、D-01 默认 HTTP 10000、D-05 首登强制改密、R18 告警复发窗口与 R21 工单提醒/兜底。参考 itops-agent-platform 的闭环思路，新增**自主处置 v1**：AI 只读诊断建议、经独立审核的白名单动作模板、创建人≠武装人的短期机器授权、告警事件自动派生一次性“动作+后置验证”作业、失败/未知不自动重试；见[自主处置 v1 验证记录](docs/deploy/evidence/autonomy-v1-2026-12-27.md)。持续集成开始按两步扩展：已补内置 Git（HTTP(S)/Token/SSH）、选项参数化、多文件 Go 构建、可配置生产部署目录及 Nexus raw / Harbor OCI 外部制品推送的代码与单测，第二步 OTA 项目级令牌接口与原生 Webhook 自动构建的代码/单测也已补上，并用隔离项目完成本地全栈基础验证（真实外部 Git/目标机/Nexus/Harbor 尚未联验）；见[持续集成两步走进度](docs/deploy/ci-two-step-progress-2026-12-27.md)。**仍有未关闭的 V1.1 P0 门禁（完整 OTel/Loki/Tempo 可观测链、WeKnora、完整真实执行/生产访问验收、AI 外发/评测等），不能把“能起栈/无 demo”理解为“已全面生产就绪”；详见 [V1.1 差距评估](docs/V1.1-GAP-ANALYSIS.md)。**
 
-<details>
-<summary><strong>展开演示 · 九个业务模块与 CPU 告警</strong></summary>
+## 生产部署
 
-![AIOps 本地演示环境的当前告警页面](docs/assets/demo-alerts.png)
+生产部署面向一台受控的 Docker 主机，直接使用根目录 [compose.yaml](compose.yaml) 一次拉起全栈：gateway、platform、PostgreSQL、RabbitMQ、MinIO、**内置 Alertmanager**、全部 9 个业务模块、4 个执行角色和 3 个一次性引导服务；**不写入示例资产、合成告警、示例仓库、测试 SSH 主机、演示模型或任何演示凭据**。默认监听宿主 `10000`（`HTTP`，`0.0.0.0`；按 V1.1 D-01），首次启动会生成/复用内部 CA、服务证书、数据库/AMQP/S3 凭据、`vault_key` 与 Alertmanager 内部令牌；业务数据写入 PostgreSQL 命名卷。
 
-演示中的商城 CPU 告警通过本地 Webhook 接收。可沿着告警、监控指标、分析报告和工单体验排障流程。
+准备：Docker Engine + Compose v2（构建镜像所需 Go/Node/Python 都在锁定容器内，无需宿主安装）；端口 `10000` 空闲；首次构建可访问镜像源（默认 `docker.m.daocloud.io`）与 Go/npm/PyPI 源，可用 `.env` 覆盖；可选 Python 3.12 + `scripts/requirements.txt` 用于 BOM 校验与备份脚本。
 
-</details>
+```powershell
+git clone https://github.com/xuboboo/AIOps.git
+Set-Location AIOps
 
-## 选择使用方式
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r scripts/requirements.txt
+.\.venv\Scripts\python.exe scripts/check-modules.py
+.\.venv\Scripts\python.exe scripts/bom.py verify
 
-| 使用方式 | 适用场景 | 入口 |
-| --- | --- | --- |
-| 隔离演示 | 用预置资产、告警和工单体验九个模块 | [快速开始](#快速开始) |
-| D0 空白实例 | 登记自己的测试资产并配置业务权限 | [部署指南](docs/deploy/README.md) |
-| 已运行的实例 | 保留部署端口和已有业务配置进行升级 | [升级](#升级) |
+# 推荐：由部署人提供初始管理员密码；不设置时 init 会生成高熵随机密码并只写入受保护文件
+$env:ADMIN_INITIAL_PASSWORD = '<至少 12 位的强密码>'
+# 可选：$env:ADMIN_USERNAME = 'admin'
+# 可选：仅本机访问 $env:WEB_BIND = '127.0.0.1'；端口 $env:WEB_PORT = '10000'
+
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+```
+
+1. 打开 `http://<主机>:10000/`（仅本机试用先设置 `WEB_BIND=127.0.0.1` 并访问 `http://127.0.0.1:10000/`）。
+2. 用 `admin` 和初始密码登录。初始密码位于 `.local/aiops/secrets/install/admin-password`，或使用你在首次部署前提供的 `ADMIN_INITIAL_PASSWORD`。**首次登录强制改密，改密前只开放改密页；初始密码改后立即失效。**
+3. 在「系统管理 → 开通业务入口」为所在组授予模块权限。生产不预置业务用户、角色、资产或凭据，按组织实际需要配置。
+4. 若需要 HTTPS：在受控 TLS 反向代理后发布 10000，或按 compose 说明设置 `AIOPS_GATEWAY_SCHEME=https` + `WEB_CONTAINER_PORT=443`（内部自签证书需自行信任）；不要把明文 HTTP 入口直接暴露在不可信网络。内部服务 mTLS 仍是当前默认。
+5. **Alertmanager**：内置实例已随 compose 启动，无需编辑 `alertmanager.yml`。在「告警与事件 → 外部告警接入」新增 `Alertmanager（内置受管）` 来源并配置规则后，在「Alertmanager 策略」页维护分组标签/窗口、抑制降噪规则与静默；页面会显示 Prometheus 写入地址（默认 `127.0.0.1:10404`，可用 `ALERTMANAGER_BIND/PORT` 调整）。Prometheus 告警按规则契约带 `aiops_environment`/`aiops_target_id`/`aiops_rule_id` 等标签，详见 [COMPOSE.md §2.7](docs/deploy/COMPOSE.md)。
+
+完整环境变量、镜像/BOM、升级/回滚、验证边界见 [COMPOSE.md](docs/deploy/COMPOSE.md)；备份/校验/隔离恢复见 [BACKUP-RESTORE.md](docs/deploy/BACKUP-RESTORE.md)；首次登录与业务开通见 [快速上手](docs/deploy/quickstart.md)；让 Agent 按步骤安装见 [Agent 安装说明](docs/AGENT_INSTALL.md)。
+
+> **上线前仍需完成/验收**：平台备份与隔离恢复已有工具并完成本地演练，但真实生产数据/RPO/RTO、离线介质、根密钥独立保管与证书轮换仍需落实；默认可观测链（OTel→Prometheus/Loki/Tempo + 平台面板 + 强制标签代理）、WeKnora、独立应急通知 R19、持续集成的真实联网/T09 实测（真实 Git、多文件依赖、生产目录发布、Nexus/Harbor 写入）与生产访问门禁、AI 外发治理/T09-11/真实评测等仍未关闭，详见 [V1.1 融合与生产接入差距评估](docs/V1.1-GAP-ANALYSIS.md)。在此之前，不应把能部署到生产服务器理解为生产验收通过；Agent 不自动做这些动作。
 
 ## 能做什么
 
@@ -44,121 +58,75 @@
 
 | 模块 | 可以完成的操作 | 当前范围 |
 | --- | --- | --- |
-| 资产与配置 | 登记资产，按环境和业务系统组织资源，查看依赖关系，为账号登记 SSH 主机证明 | 资产靠手工登记或 CSV 导入，没有自动发现和配置采集 |
-| 可观测性 | 绑定监控目标，查看 Prometheus 指标趋势，登记 HTTPS 探测目标 | 指标值留在后端，平台只保存摘要；探测需手动触发；可用性探测不按计划运行 |
-| 自动化运维 | 创建巡检模板，经审批后运行健康与磁盘检查，查看执行明细 | 标准检查只有健康、运行时长、磁盘三项，只能在隔离测试主机上执行 |
-| 持续集成与交付 | 查看 Git 构建、制品摘要与发布结果，在受限测试目录执行发布 | 构建只接受单个 `main.go` 的示例程序，不保存编译日志；发布只写入测试目录 |
-| 告警与事件 | 接收 Webhook 告警，确认、记录处置或转工单 | 平台只接收来源端判定的告警，不计算阈值 |
-| 智能运维 | 按业务系统和环境生成规则分析报告，由组成员在记录页向本机模型请求一次解读 | 根因排序基于本地规则；本机模型只返回约定的三种解读和证据引用，每次调查最多 3 次；外部模型未放行 |
-| 知识库 | 检索、编辑和比较文档版本，依据授权的检索结果向本地模型提问 | 检索为子串匹配；基于模型的深度检索和摘要尚未开放 |
-| 运维工单 | 领取、处理和提交解决结果，由申请人确认 | 记录期望完成时间，但没有超时提醒和升级 |
-| 运维访问与堡垒机 | 审批访问申请，执行策略允许的受限操作，查看会话审计 | 没有交互式终端；仅限测试主机上的只读和报告交换账号 |
+| 资产与配置 | 登记资产，按环境和业务系统组织资源，查看依赖关系，为账号登记 SSH 主机证明 | 手工登记或 CSV 导入；无自动发现/配置采集、无维护窗口 |
+| 可观测性 | 绑定监控目标，查看指标趋势，登记 HTTPS 探测目标 | 适配 Prometheus/SigNoz/Langfuse；探测需手动触发；无默认 Loki/Tempo/OTel 栈 |
+| 自动化运维 | 创建标准巡检模板、经审批执行；新增受审白名单动作模板（`restart-service`）、自主处置策略与运行记录 | 自主处置 v1：AI 只读诊断建议、创建人≠武装人（第二人 `arm`）签发最长 24h 短期机器授权、告警事件自动派生一次性作业、动作后必须执行标准检查验证；默认仅隔离测试主机+白名单助手，生产主机动作门禁未开放；支持暂停/过期/失败/unknown 不重试；无任意命令/Shell、无自动回滚 |
+| 持续集成与交付 | 登记 HTTP(S)/SSH Git 仓库；定义 String/Text/Boolean/Choice 选项参数并构建真实多文件 Go 主包；按配置的服务器、账号、目录发布；把制品推送 Nexus raw 或 Harbor OCI；查看制品摘要与发布结果 | 内置 Git 支持公开、Token、Basic、SSH 私钥与私有 HTTP；多文件构建仅 native、离线（标准库或 vendor），不保存编译日志；发布前申请目标服务器写占用，冲突/未知不启动/需双人复核；外部制品推送为手动触发；OTA 项目有独立自动化令牌，可按绑定代码项目的制品创建/推进版本；原生流水线可用 Webhook/定时自动构建（需有效触发授权与项目令牌） |
+| 告警与事件 | 接收 Webhook / Alertmanager 告警，确认、记录处置或转工单；页面管理 Alertmanager 分组/抑制/静默 | 内置受管 Alertmanager v0.28.1，页面配置路由分组/抑制降噪/静默并热加载；规则可按固定复发窗口 W（默认 24h、可配 0）关联/新建故障与轮次；迟到恢复不改新轮。Prometheus 仍需按契约带标签推送；完整默认 OTel/Loki/Tempo 观测栈与 R19 独立应急通知未实现 |
+| 智能运维 | 按业务系统和环境生成规则分析报告，由组成员向本机模型请求固定格式解读；新增 `GET remediation-advice` 只读诊断建议 | 根因排序基于本地规则；`remediation-advice` 返回证据/候选原因/缺口供自主处置页面选择模板，不写分析记录/证据/不调用模型；本机模型只返回三种约定解读和证据引用；外部模型未放行；无真实留出集评测 |
+| 知识库 | 检索、编辑和比较文档版本，依据授权检索结果向本地模型提问 | 仍是自建知识库，尚未按 V1.1 切换到 WeKnora；模型增强未开放 |
+| 运维工单 | 领取、处理和提交解决结果，由申请人确认 | 支持按组配置未领取/无进展/超期/待确认提醒、升级、责任回收、兜底组、核验人交接；不自动关单/审批/执行；真实提醒投递待 T09 联验 |
+| 运维访问与堡垒机 | 在「资产与配置 → 运维访问」申请/审批并建立 SSH 会话，执行命令、传输文件、查看命令记录与终端回放 | 已支持 SSH 交互（PTY）、命令黑名单、命令记录、完整终端 asciicast 录像与回放、SFTP 列表/上传/下载（策略根目录、逐操作审计）；保留隔离测试主机的只读检查和报告交换；RDP/VNC、数据库代理、多级审批和 MFA 未实现 |
 
-## 快速开始
-
-以下步骤已在 Windows PowerShell 与 Docker Desktop 的 Linux 容器环境验证。准备 Docker Compose v2、Git、Python、Go 和 Node.js。版本要求及首次下载依赖见[安装说明](docs/deploy/README.md#安装)。
-
-### 让 Agent 帮你安装
-
-把这段指令发给能够运行本地命令的 Agent。
-
-> 请阅读 AIOps 仓库的 docs/AGENT_INSTALL.md，按其中步骤启动隔离演示，确认服务可用后告诉我登录入口。
-
-<details>
-<summary><strong>手动安装步骤</strong></summary>
-
-#### 1. 获取代码
+## 运维与升级
 
 ```powershell
-git clone https://github.com/xuboboo/AIOps.git
-Set-Location AIOps
+# 状态/日志/停止（down 保留数据卷、secrets 与 BOM 配置）
+docker compose ps
+docker compose logs --tail 200 init-secrets init-db platform gateway alert alertmanager
+docker compose down
+
+# 平台备份、校验、隔离恢复（恢复总是写入新项目/独立 secrets，不覆盖生产）
+.\.venv\Scripts\python.exe scripts/platform_backup.py backup
+.\.venv\Scripts\python.exe scripts/platform_backup.py verify --from .local/backups/aiops-<UTC>
+.\.venv\Scripts\python.exe scripts/platform_backup.py restore --from .local/backups/aiops-<UTC> --project aiops-restore --port 10001 --bind 127.0.0.1
+
+# 升级：先备份；按 COMPOSE.md §3 重建镜像并 up -d --wait（迁移不会自动回滚）
+docker compose build && docker compose up -d --wait
 ```
 
-#### 2. 安装依赖并启动演示
+- `.local/aiops/secrets/` 保存 CA、服务证书、数据库/AMQP/S3 凭据、`vault_key` 与初始管理员密码；命名卷 `aiops_database`、`aiops_objects`、`aiops_messages` 保存状态。`docker compose down` 不会删除它们；**不要提交 Git、复制到公开介质或执行 `down -v`**。
+- 平台备份已覆盖 PostgreSQL 集群、secrets 与 MinIO 对象卷；恢复后撤销全部会话/令牌/租约/委托并把 active 占用转 unknown。**仍为手动脚本/单机备份**，没有 WAL 持续归档、定时异地复制或自动保留；上线前用真实数据做恢复演练。`scripts/business_backup.py` 仍是独立业务库工具，不是平台备份。
+- Alertmanager 端口默认只发布 `127.0.0.1:10404`（供 Prometheus 写入），API 无认证、页面全部通过平台管理；不要把该端口直接暴露到不可信网络。Alertmanager 配置、令牌与静默存储都在 `.local/aiops/secrets/alertmanager/`，随平台备份一起保存。
+- 旧 `scripts/deploy.py` / `scripts/d0.py` / `scripts/upgrade.py` 只服务旧 `.local/<project>/compose.json` 验收/开发布局，**不操作根 `compose.yaml` 生产项目**；`scripts/d0.py --project aiops-check` 仅用于一次性集成验收。
 
-首次构建需要网络和可用的本机 18443 端口。
+## 接入与扩展
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r tests/requirements.txt
-.\.venv\Scripts\python.exe scripts/demo.py up
-```
-
-#### 3. 登录工作台
-
-打开[演示工作台](https://localhost:18443/)，使用 `admin` 登录。随机初始密码保存在 `.local/aiops-demo/secrets/install/admin-password`，证书信任及复核账号说明见[演示指南](docs/deploy/quickstart.md#无业务数据时直接试用)。
-
-#### 4. 验证演示
-
-```powershell
-.\.venv\Scripts\python.exe scripts/demo.py verify
-```
-
-验证使用本机 Chrome 逐页检查菜单和知识搜索，结果见[演示验证说明](docs/deploy/quickstart.md#无业务数据时直接试用)。
-
-</details>
-
-### 试一个任务
-
-1. 打开「告警与事件 → 当前告警」，查看「商城计算节点 CPU 超过 90%」。
-2. 在「可观测性」查看计算节点的 CPU 趋势，在「智能运维 → 记录」查看商城 CPU 的分析结果。
-3. 回到告警详情，记录处置说明或转为工单。其他模块的操作路径见[九个模块快速上手](docs/deploy/quickstart.md)。
-
-### 停止闲置的演示实例
-
-运行 `python scripts/demo.py stop` 前先激活演示使用的虚拟环境。停止后保留演示进度，可运行 `python scripts/demo.py start` 恢复。
-
-## 部署自己的实例
-
-按 [D0 部署指南](docs/deploy/README.md)启动空白实例。默认入口为 [本机工作台](https://localhost/)。管理员登录后可看到已安装模块，在「系统管理 → 开通业务入口」为所在组授予入门权限。审批、执行和资源访问按业务范围单独授权。
-
-## 更多用法
-
-- **接入外部服务** · 在「连接管理 → 登记目标」录入服务地址、CA 证书和托管凭据。平台按目标类型固定允许的请求，支持 Prometheus、SigNoz、Langfuse、PostgreSQL、Git 仓库、HTTPS 探测、消息中继和模型服务。
-- **专业监控** · SigNoz 与 Langfuse 查询已通过协议及权限测试。连接实际环境需要登记目标并配置只读凭据。[专业集成指南](docs/deploy/professional.md)
-- **Ansible** · 已在隔离 SSH 目标验证受控只读巡检，包含模板审核、作业审批和结果回传。[Ansible Runner](docs/deploy/professional.md#t03-19-ansible-runner)
-- **大模型** · 支持配置 OpenAI 兼容接口和 DeepSeek，已用本地 Qwen 验证报告解读和知识问答。Ollama、vLLM 和云服务实例需要分别联调。[模型配置与验收](docs/models.md)
-
-## 访问控制与数据
-
-业务推理限定在受信的本地模型服务，每次调用需要确认。公网模型可用固定短句测试。模型不可用时，页面保留本地规则分析或知识检索结果。当前部署和验收面向单机开发及隔离验证。[模型数据处理规则](docs/models.md#业务资料的处理范围)
+- **连接管理** · 在「连接管理 → 登记目标」录入服务地址、CA 证书和托管凭据；平台按目标类型固定允许的请求，支持 Prometheus、SigNoz、Langfuse、PostgreSQL、Git 仓库、HTTPS 探测、消息中继和模型服务。
+- **可观测性** · 现有适配已验证部分协议/权限场景；真实环境需登记目标与只读凭据。默认 OTel + Loki + Tempo 与平台面板尚未实现，见[专业集成](docs/deploy/professional.md)。
+- **自动化** · 已用隔离 SSH/Ansible 目标验证固定只读巡检、模板审核、作业审批与结果回传；真实工程构建与生产主机执行尚未开放。
+- **模型** · 支持配置 OpenAI 兼容接口和 DeepSeek，但业务调查仅允许受信本机推理地址；外部模型外发需先完成 T06-D/T09-11。见[模型接入](docs/models.md)。
 
 ## 当前范围与限制
 
-下面几项是代码中的硬性约束，放开任何一项都需要先完成对应的隔离验收。真实工程构建与生产主机执行经评估后本轮没有放开，依据见[实测记录](docs/deploy/evidence/first-runs.md#是否放开真实工程构建与生产主机执行)。
+以下是当前代码的真实边界；**不等于 V1.1 生产验收通过**。本轮已补生产 compose/BOM、内置 Alertmanager 与页面管控、备份/隔离恢复、写占用/unknown 双人收口、告警复发窗口 W 与工单提醒/兜底，以及堡垒机 SSH 交互、终端录像、命令审计和 SFTP 文件管理；持续集成按两步走已补真实 Git/参数化/多文件 Go/生产目录发布/外部制品仓库（单测与前端构建通过，未做真实 Docker 全栈联验）；自动化新增自主处置 v1（白名单动作+短期双人武装机器授权+告警事件驱动+后置验证）。完整 OTel/Loki/Tempo 默认可观测链、WeKnora、独立应急通知、真实 CI/CD T09 实测与生产访问门禁、AI 外发治理/评测仍未完成；自主处置目前只允许隔离测试主机上的白名单 `restart-service`，真实生产主机动作助手/回滚/全自主零人工阶段尚未开放，详见 [V1.1 融合与生产接入差距评估](docs/V1.1-GAP-ANALYSIS.md)、[持续集成两步走进度](docs/deploy/ci-two-step-progress-2026-12-27.md) 与[自主处置 v1 验证记录](docs/deploy/evidence/autonomy-v1-2026-12-27.md)。
 
-- **执行对象**：巡检、堡垒机和发布只能作用于标记为“隔离测试”的服务器，并需要先在「资产与配置 → 账号关联」登记主机证明。
-- **远端命令**：目标机上只能执行健康、运行时长、磁盘三项检查，或交换 `report-N.json`。平台不能运行自定义脚本，也不能写入配置。
-- **构建**：仓库根目录只接受一个 `main.go`（`package main` 加一条 `println` 语句）和可选的 `README.md`，构建记录不保存编译日志。
-- **模型**：业务调查只允许三个本机推理地址（`aiops-inference` 和 `host.docker.internal`）。根因排序使用本地规则；发给本机模型的只有代号化的事实清单，模型只能返回约定的三种解读和证据引用，不生成自由文本。知识库的模型增强尚未开放。
-- **告警**：规则中的阈值只用于展示，告警由来源端判定后推送。
-- **登录与界面**：只有本地账号密码，没有 SSO、MFA 和 IP 白名单；界面语言目前只有简体中文。
-- **部署形态**：单机 Docker Compose。高可用、多节点和异地备份未经验证。
-
-实测记录见[分模块实测](docs/deploy/evidence/first-runs.md)。
-
-## 升级
-
-在原仓库目录按已有实例端口升级，先备份数据库与部署目录，并确认没有执行中的任务。[原端口升级步骤](docs/deploy/quickstart.md#已经部署过旧版本)
-
-<details>
-<summary><strong>自定义端口与部署目录</strong></summary>
-
-升级时传入已有 HTTPS 端口，例如 `python scripts/upgrade.py --port 10443`。在原部署目录执行，详见[原端口升级步骤](docs/deploy/quickstart.md#已经部署过旧版本)。
-
-</details>
+- **执行对象**：自动化巡检仍只能作用于标记为“隔离测试”的服务器；堡垒机 `readonly`/`files` 模式也仍限隔离测试主机；交付发布按部署环境可配置生产服务器、账号与目录，但需要 `delivery` 用途账号、发布权限与审批，实际写权限由目标机账号决定。堡垒机 `ssh` 交互模式可访问已登记主机证明的活动服务器（含生产），但必须经过访问策略、申请审批、命令黑名单和审计。
+- **远端命令**：自动化巡检仍只执行健康、运行时长、磁盘三项检查；堡垒机 `ssh` 交互模式支持任意 Shell 命令和受限 SFTP 文件传输，权限由访问策略、命令黑名单、SFTP 根目录和会话占用约束。该模式不是无限制生产高权限访问，生产准入的独立验收仍未闭合。
+- **构建**：直接登记的 Git 仓库可构建多文件 Go 主包（选择主包路径，受限源码归档，离线标准库/vendor 依赖）；通过旧 `git-mirror` 适配器/连接接入的仓库仍只接受单个 `main.go` 示例。两种构建记录都不保存编译日志；容器构建仍需 `build-bridge`，默认 compose 不包含；构建产物当前通过制品页手动推送外部仓库。
+- **模型**：业务调查只允许受信本机推理地址；根因排序使用本地规则；模型返回严格受限；知识库模型增强未开放。
+- **告警**：规则阈值只用于展示，告警由来源端判定后推送。
+- **登录与界面**：只有本地账号密码，没有 SSO、MFA 和 IP 白名单；界面语言仅简体中文。
+- **部署形态**：单机 Docker Compose；高可用、多节点、异地容灾未验证。
 
 ## 文档导航
 
 | 想了解 | 阅读 |
 | --- | --- |
-| 安装、授权与示例操作 | [部署指南](docs/deploy/README.md) · [快速上手](docs/deploy/quickstart.md) |
-| 巡检、配置、备份与恢复 | [日常运维](docs/deploy/operations.md) |
-| 监控、自动化与推理配置 | [专业集成](docs/deploy/professional.md) · [模型接入](docs/models.md) |
-| 实测结果与适用范围 | [分模块实测](docs/deploy/evidence/first-runs.md) · [代码审计](docs/deploy/evidence/audit-2111875.md) |
-| 架构、契约与规划任务 | [完整文档目录](docs/README.md) |
+| 已实现/未实现对照与生产接入路线 | [V1.1 融合与生产接入差距评估](docs/V1.1-GAP-ANALYSIS.md) |
+| Compose 生产部署、BOM、升级与验证边界 | [COMPOSE.md](docs/deploy/COMPOSE.md) |
+| 持续集成两步走当前落地与剩余边界 | [持续集成两步走进度](docs/deploy/ci-two-step-progress-2026-12-27.md) |
+| 平台备份、校验与隔离恢复 | [BACKUP-RESTORE.md](docs/deploy/BACKUP-RESTORE.md) |
+| Alertmanager 集成验证（配置/静默/分组与真实告警） | [Alertmanager 集成验证记录](docs/deploy/evidence/alertmanager-integration-2026-12-27.md) |
+| 自主处置 v1（AI 建议/白名单动作/双人武装/告警事件闭环） | [自主处置 v1 验证记录](docs/deploy/evidence/autonomy-v1-2026-12-27.md) |
+| 2026-12-27 生产加固实测 | [生产加固验证记录](docs/deploy/evidence/production-hardening-2026-12-27.md) |
+| 首次登录、开通权限与业务上手 | [快速上手](docs/deploy/quickstart.md) |
+| 巡检、备份与恢复 | [日常运维](docs/deploy/operations.md) |
+| 监控、自动化与模型配置 | [专业集成](docs/deploy/professional.md) · [模型接入](docs/models.md) |
+| 历史验收记录与审计 | [分模块实测](docs/deploy/evidence/first-runs.md) · [代码审计](docs/deploy/evidence/audit-2111875.md) |
+| V1.1 架构、契约与任务书 | [完整文档目录](docs/README.md) |
 
-## 面向开发者
+## 面向开发者与隔离验收
 
 后端与模块服务在 [backend](backend/)，Vue 3 控制台在 [frontend](frontend/)，容器配置在 [deploy](deploy/)，部署脚本与集成测试分别在 [scripts](scripts/) 和 [tests](tests/)。
 
@@ -169,7 +137,7 @@ npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
-涉及容器、数据库及真实执行节点的覆盖范围和复验命令见[审计记录](docs/deploy/evidence/audit-2111875.md)。
+集成/浏览器测试只作用于一次性验收实例 `aiops-check`（HTTPS/14443），绝不能指向生产部署；验收前先构建 `aiops-check`，它们会创建临时账号、合成数据和隔离测试容器。测试夹具不是生产发布组件。演示部署与 `demo.py` 已删除，仓库不再提供演示入口。
 
 ## 贡献者
 

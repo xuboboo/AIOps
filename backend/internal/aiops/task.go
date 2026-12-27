@@ -26,11 +26,17 @@ func (s *investigation) executionScope(in Input, sc Scope) Scope {
 	}
 	path := "/" + collection + "/" + id + "/analysis"
 	s.queries++
-	ctx, span := begin(s.ctx, "read."+provider)
+	ctx := s.ctx
+	var sp span
+	if s.recordSpans {
+		ctx, sp = begin(s.ctx, "read."+provider)
+	}
 	req := *s.r
 	req.C = s.r.Fork(ctx)
 	req.Read(provider, path, &v)
-	span.finish(s.r, s.rev)
+	if s.recordSpans {
+		sp.finish(s.r, s.rev)
+	}
 	Visible(v.ID == id && v.Group == in.Group)
 	Check(!v.Ended.IsZero() && v.Ended.Before(s.end) && v.Version > 0, "截止时尚无可核验的执行结果")
 	if kind == "build" {

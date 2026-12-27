@@ -19,18 +19,19 @@ type check struct {
 	Path   string `json:"path"`
 }
 type investigation struct {
-	r          *Request
-	ctx        context.Context
-	policy     Policy
-	rev        int
-	start, end time.Time
-	mode       string
-	queries    int
-	scope      Scope
-	facts      []analysis.Evidence
-	checks     []check
-	missing    []string
-	aliases    map[string]string
+	r           *Request
+	ctx         context.Context
+	policy      Policy
+	rev         int
+	start, end  time.Time
+	mode        string
+	queries     int
+	scope       Scope
+	facts       []analysis.Evidence
+	checks      []check
+	missing     []string
+	aliases     map[string]string
+	recordSpans bool
 }
 
 func number(n int) string { return strconv.Itoa(n) }
@@ -67,8 +68,12 @@ func (s *investigation) read(src, path string, dest any) (ok bool) {
 		return false
 	}
 	s.queries++
-	ctx, span := begin(s.ctx, "read."+src)
-	defer span.finish(s.r, s.rev)
+	ctx := s.ctx
+	if s.recordSpans {
+		var sp span
+		ctx, sp = begin(s.ctx, "read."+src)
+		defer sp.finish(s.r, s.rev)
+	}
 	defer func() {
 		if v := recover(); v != nil {
 			p := ProblemFor(v)

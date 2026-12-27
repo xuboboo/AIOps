@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"crypto/x509"
 	"net/url"
 	"slices"
 	"strings"
@@ -118,6 +119,9 @@ func git(r *Request, repo Record, access p.Access, operation string, body, out a
 	Decode(result.Body, out)
 }
 func readRefs(r *Request, repo Record, access p.Access) References {
+	if directRepo(repo) {
+		return directRefs(r, repo)
+	}
 	var refs References
 	git(r, repo, access, "git_refs", nil, &refs)
 	Check(refs.URL == repo.Data["url"] && len(refs.Commits) > 0 && len(refs.Commits) <= 100, "仓库地址或历史范围不匹配")
@@ -136,13 +140,21 @@ func createRepo(r *Request) any {
 		URL, Alias, Branch string
 		Project            string `json:"project_id"`
 		Connection         string `json:"connection_id"`
+		Auth               string `json:"auth"`
+		Credential         string `json:"credential_id"`
+		Username           string `json:"username"`
+		SSHHostKey         string `json:"ssh_host_key"`
+		CAPEM              string `json:"ca_pem"`
 	}
 	input(r, &v)
 	v.Alias = Text(v.Alias, 80)
-	u, e := url.Parse(v.URL)
-	Require(e == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && strings.HasSuffix(u.Path, ".git") && ValidRef(v.Branch), "需要不含密码与参数的 HTTPS Git 地址和有效分支")
 	project := r.Get("project", v.Project, "read")
 	r.CanCreate("repository", project.Group)
+	if v.Connection == "" {
+		return createDirectRepo(r, v.URL, v.Alias, v.Branch, v.Auth, v.Credential, v.Username, v.SSHHostKey, v.CAPEM, project)
+	}
+	u, e := url.Parse(v.URL)
+	Require(e == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && strings.HasSuffix(u.Path, ".git") && ValidRef(v.Branch), "需要不含密码与参数的 HTTPS Git 地址和有效分支")
 	repo := Record{Group: project.Group, Data: M{"url": v.URL, "branch": v.Branch, "connection_id": v.Connection, "project_id": project.ID, "name": strings.TrimSuffix(u.Path[strings.LastIndex(u.Path, "/")+1:], ".git")}}
 	refs := readRefs(r, repo, p.Access{Group: project.Group, Items: []p.Item{r.Item("project", "edit", v.Project)}})
 	Check(refs.Branches[v.Branch] != "", "仓库没有所选分支")
@@ -150,6 +162,91 @@ func createRepo(r *Request) any {
 	rec := r.Create("repository", v.Alias, project.Group, r.Key(v.Project, v.URL), "active", repo.Data)
 	r.Platform("connections/lock", M{"id": rec.ID, "consumer": rec.Group, "connection_id": v.Connection, "attached": true}, nil)
 	return rec
+}
+
+// createDirectRepo registers a real Git URL without an operator-managed
+// adapter. The reference is attached while the creator is authenticated and
+// removed again if the first read cannot prove the repository is reachable.
+func createDirectRepo(r *Request, rawURL, alias, branch, auth, credential, username, hostKey, caPEM string, project Record) any {
+	cleanURL, mode, ok := directURL(rawURL, auth)
+	Require(ok && ValidRef(branch), "需要有效的 HTTP(S)/SSH Git 地址、有效分支和匹配的认证方式")
+	if strings.HasPrefix(cleanURL, "git@") || strings.HasPrefix(cleanURL, "ssh://") {
+		if username == "" {
+			if strings.HasPrefix(cleanURL, "ssh://") {
+				if u, err := url.Parse(cleanURL); err == nil && u.User != nil {
+					username = u.User.Username()
+				}
+			} else if i := strings.Index(cleanURL, "@"); i > 0 {
+				username = cleanURL[:i]
+			}
+		}
+		hostKey = strings.TrimSpace(hostKey)
+		if i := strings.IndexAny(hostKey, " \t"); i > 0 {
+			hostKey = hostKey[:i]
+		}
+		Require(username != "" && sshFingerprint.MatchString(hostKey), "SSH 需要用户名与 SHA256 主机指纹")
+	} else if hostKey != "" {
+		Fail(400, "invalid", "HTTP(S) 仓库不接受 SSH 主机指纹")
+	}
+	if caPEM != "" {
+		Require(len(caPEM) <= 64<<10 && !strings.Contains(caPEM, "PRIVATE KEY") && x509.NewCertPool().AppendCertsFromPEM([]byte(caPEM)), "CA 证书无效")
+	}
+	if mode == "none" {
+		Require(credential == "" && username == "" && hostKey == "", "公开仓库不需要凭据或用户名")
+	} else {
+		Require(IsID(credential), "该认证方式需要选择平台托管凭据")
+		if mode == "basic" {
+			Require(username != "", "Basic 认证需要用户名")
+		}
+	}
+	consumer := ""
+	if credential != "" {
+		consumer = "delivery-repo-" + NewID()
+	}
+	attached, success := false, false
+	defer func() {
+		if !success && attached {
+			func() {
+				defer func() { _ = recover() }()
+				r.Platform("credentials/reference", M{"reference": "vault:" + credential, "group_id": project.Group, "consumer": consumer, "attached": false}, nil)
+			}()
+		}
+	}()
+	if credential != "" {
+		r.Platform("credentials/reference", M{"reference": "vault:" + credential, "group_id": project.Group, "consumer": consumer, "attached": true}, nil)
+		attached = true
+	}
+	u, e := url.Parse(cleanURL)
+	name := ""
+	if e == nil && u.Path != "" {
+		name = pathBase(u.Path, ".git")
+	}
+	if name == "" {
+		name = strings.TrimSuffix(cleanURL[strings.LastIndex(cleanURL, ":")+1:], ".git")
+	}
+	if name == "" {
+		name = "repository"
+	}
+	repo := Record{Group: project.Group, Data: M{
+		"url": cleanURL, "branch": branch, "project_id": project.ID, "name": name,
+		"git_direct": true, "auth": mode, "credential_id": credential, "credential_consumer": consumer,
+		"username": username, "ssh_host_key": hostKey, "ca_pem": caPEM,
+	}}
+	refs := readRefs(r, repo, p.Access{Group: project.Group, Items: []p.Item{r.Item("project", "edit", project.ID)}})
+	Check(refs.Branches[branch] != "", "仓库没有所选分支")
+	repo.Data["last_commit"] = refs.Branches[branch]
+	rec := r.Create("repository", alias, project.Group, r.Key(project.ID, cleanURL), "active", repo.Data)
+	success = true
+	return rec
+}
+
+func pathBase(p, suffix string) string {
+	p = strings.TrimSuffix(p, "/")
+	name := p
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		name = p[i+1:]
+	}
+	return strings.TrimSuffix(name, suffix)
 }
 func repos(r *Request) any {
 	seq := r.ListRecords("repository")

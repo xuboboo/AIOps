@@ -9,7 +9,8 @@
   "version": "0.1.0",
   "requires": [],
   "callbacks": [
-    "/hooks/alert/ingest"
+    "/hooks/alert/ingest",
+    "/hooks/alert/alertmanager"
   ],
   "permissions": [
     "alert.source.create",
@@ -24,7 +25,10 @@
     "alert.rule.delete",
     "alert.connection.resolve",
     "alert.connection.probe",
-    "alert.connection.use"
+    "alert.connection.use",
+    "alert.alertmanager.read",
+    "alert.alertmanager.configure",
+    "alert.alertmanager.silence"
   ],
   "menus": [
     {
@@ -63,6 +67,16 @@
         "alert.source.create",
         "alert.source.read",
         "alert.source.manage"
+      ]
+    },
+    {
+      "path": "alertmanager",
+      "label": "Alertmanager 策略",
+      "order": 5,
+      "any": [
+        "alert.alertmanager.read",
+        "alert.alertmanager.configure",
+        "alert.alertmanager.silence"
       ]
     }
   ],

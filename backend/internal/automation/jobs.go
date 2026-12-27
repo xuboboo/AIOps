@@ -61,12 +61,17 @@ func (v Plan) items(r *Request, action string) []p.Item {
 }
 func build(r *Request, s Spec) Plan {
 	Require(len(s.Targets) > 0 && len(s.Targets) <= 16 && s.Batch >= 1 && s.Batch <= 5 && s.Timeout >= 2 && s.Timeout <= 45, "目标 1–16 台，每批 1–5 台，步骤超时 2–45 秒")
-	Require(OneOf(s.Purpose, "inspection", "diagnosis", "verification") && len(s.Channels) <= 5, "请选择标准用途及通知渠道")
+	Require(OneOf(s.Purpose, "inspection", "diagnosis", "verification", "remediation") && len(s.Channels) <= 5, "请选择标准用途及通知渠道")
 	for _, v := range s.Channels {
 		Require(v == "inbox" || IsID(v), "无效通知渠道")
 	}
 	v := r.Get("template", s.Template, "read")
 	program, digest := frozen(r, s.Template, s.Version)
+	if len(program.Actions) > 0 {
+		Require(s.Purpose == "remediation", "含处置动作的模板只能用于自主处置")
+	} else {
+		Require(s.Purpose != "remediation", "自主处置必须选择含白名单动作的已审核模板")
+	}
 	plan := Plan{Spec: s, Group: v.Group, Name: v.Name, Program: program, Script: digest, Risk: program.Risk}
 	if len(s.Targets) > 5 {
 		plan.Risk = "L2"
@@ -129,8 +134,8 @@ func submit(r *Request) any {
 	r.Exec(`INSERT INTO jobs(id,template_id,version,group_id,actor,request_id,receipt,authority,snapshot,digest)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, plan.Spec.Template, plan.Spec.Version, plan.Group, r.Subject, r.ID, r.Identity.Receipt, authority, plan, digest)
 	for i, target := range plan.Targets {
-		for n, step := range plan.Program.Checks {
-			r.Exec("INSERT INTO outcomes(job_id,server_id,step,batch,check_name) VALUES($1,$2,$3,$4,$5)", id, target.Host.Server, n+1, 1+i/plan.Spec.Batch, step)
+		for n, step := range plan.Program.Steps() {
+			r.Exec("INSERT INTO outcomes(job_id,server_id,step,batch,check_name) VALUES($1,$2,$3,$4,$5)", id, target.Host.Server, n+1, 1+i/plan.Spec.Batch, step.Name)
 		}
 	}
 	note(r, id, "pending", "")

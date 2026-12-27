@@ -21,10 +21,20 @@ func otaRoutes(s *Server) {
 	s.API("POST", "ota/{id}/packages/{package}", "ota.publish", transition)
 	s.API("GET", "ota/{id}/reports", "ota.reports", reports)
 	s.API("GET", "ota/{id}/activity", "ota.activity", activity)
+	s.API("GET", "ota/{id}/tokens", "ota.manage", otaProjectTokens)
+	s.API("POST", "ota/{id}/tokens", "ota.manage", otaProjectTokenCreate)
+	s.API("DELETE", "ota/{id}/tokens/{token}", "ota.manage", otaProjectTokenRevoke)
 	s.Callback("POST /hooks/delivery/ota", "terminal.access", external)
+	s.Callback("GET /hooks/delivery/ota-project/packages", "ota.project.packages", otaProjectPackages)
+	s.Callback("POST /hooks/delivery/ota-project/packages", "ota.project.packages.create", otaProjectPackageCreate)
+	s.Callback("POST /hooks/delivery/ota-project/transition", "ota.project.package.transition", otaProjectTransition)
+	s.Callback("GET /hooks/delivery/ota-project/reports", "ota.project.reports", otaProjectReports)
 }
 func projectInfo(r *Request, v Record) Record {
 	v.Data["path"] = "/hooks/delivery/ota?project=" + v.ID
+	v.Data["automation_path"] = "/hooks/delivery/ota-project/packages?project=" + v.ID
+	v.Data["transition_path"] = "/hooks/delivery/ota-project/transition?project=" + v.ID
+	v.Data["reports_path"] = "/hooks/delivery/ota-project/reports?project=" + v.ID
 	v.Data["timeout"] = r.One("SELECT threshold_seconds,rule_id,policy_at FROM distribution WHERE id=$1", v.ID)
 	return v
 }
@@ -32,11 +42,18 @@ func addProject(r *Request) any {
 	var v struct {
 		Name, Environment string
 		Group             string `json:"group_id"`
+		ArtifactProject   string `json:"artifact_project_id"`
 	}
 	input(r, &v)
 	Require(OneOf(v.Environment, "测试", "生产"), "需要区分测试或正式目标")
 	name := Text(v.Name, 96)
-	rec := r.Create("ota", name, v.Group, r.Key(v.Group, name), "active", M{"environment": v.Environment})
+	data := M{"environment": v.Environment}
+	if v.ArtifactProject != "" {
+		project := r.Fetch("project", v.ArtifactProject, false)
+		Permit(project.Group == v.Group)
+		data["artifact_project_id"] = project.ID
+	}
+	rec := r.Create("ota", name, v.Group, r.Key(v.Group, name), "active", data)
 	r.Exec("INSERT INTO distribution(id) VALUES($1)", rec.ID)
 	return projectInfo(r, rec)
 }
@@ -182,6 +199,9 @@ func newVersion(r *Request) any {
 		a := artifact(r, row.Artifact, true)
 		project := r.Get("project", Str(a, "project_id"), "use")
 		Permit(project.Group == v.Group)
+		if bound := Str(v.Data, "artifact_project_id"); bound != "" {
+			Check(Str(a, "project_id") == bound, "制品不属于该 OTA 项目绑定的代码项目")
+		}
 		f.Items = append(f.Items, frozenItem{row, Str(a, "name"), Str(a, "kind"), a["bytes"].(int64), Str(a, "digest"), Str(a, "manifest")})
 	}
 	validateFiles(r, v, f)

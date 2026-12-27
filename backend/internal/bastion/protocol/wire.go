@@ -13,9 +13,15 @@ import (
 	"unicode/utf8"
 )
 
+// MaxSSHFileBytes is the per-transfer ceiling for interactive SFTP. It is a
+// protocol bound, not a quota: sessions may transfer multiple files.
+const MaxSSHFileBytes = 64 << 20
+
 type Ticket struct {
 	Session string `json:"session_id"`
 	Ticket  string `json:"ticket"`
+	Cols    int    `json:"cols,omitempty"`
+	Rows    int    `json:"rows,omitempty"`
 }
 type Lease struct {
 	Session string `json:"session_id"`
@@ -27,11 +33,17 @@ type Work struct {
 	Endpoint   p.SSHEndpoint `json:"endpoint"`
 	Mode       string        `json:"mode"`
 	Operations []string      `json:"operations"`
+	FileRoot   string        `json:"file_root,omitempty"`
 }
 type Frame struct {
-	Op   string `json:"op"`
-	Name string `json:"name,omitempty"`
-	Data []byte `json:"data,omitempty"`
+	Op         string `json:"op"`
+	Name       string `json:"name,omitempty"`
+	Data       []byte `json:"data,omitempty"`
+	Cols       int    `json:"cols,omitempty"`
+	Rows       int    `json:"rows,omitempty"`
+	TransferID string `json:"transfer_id,omitempty"`
+	Offset     int64  `json:"offset,omitempty"`
+	Size       int64  `json:"size,omitempty"`
 }
 type Operation struct {
 	Lease
@@ -53,6 +65,31 @@ type Result struct {
 type Close struct {
 	Lease
 	Reason string `json:"reason"`
+}
+
+type CommandInput struct {
+	Lease
+	Command string `json:"command"`
+}
+type CommandVerdict struct {
+	ID     string `json:"id"`
+	Allow  bool   `json:"allow"`
+	Reason string `json:"reason,omitempty"`
+}
+type TerminalEvent struct {
+	Seq       int64  `json:"seq"`
+	OffsetMS  int64  `json:"offset_ms"`
+	Direction string `json:"direction"`
+	Data      []byte `json:"data"`
+}
+type EventBatch struct {
+	Lease
+	Events []TerminalEvent `json:"events"`
+}
+type SizeInput struct {
+	Lease
+	Cols int `json:"cols"`
+	Rows int `json:"rows"`
 }
 
 // Only non-executable numeric test reports may cross the independent file channel.
@@ -89,6 +126,8 @@ func Allowed(mode, op, name string, ops []string) bool {
 		case "upload", "download":
 			return ReportName.MatchString(name)
 		}
+	case "ssh":
+		return op == "list" || op == "upload" || op == "download"
 	}
 	return false
 }

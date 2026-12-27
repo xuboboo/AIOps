@@ -55,6 +55,9 @@ func resolve(r *Request, rule Record, i, e M, end time.Time, note string) M {
 	if r.Exists("SELECT 1 FROM timeline WHERE episode_id=$1 AND action='notify'", e["id"]) {
 		notify(r, rule, i, e, "recovered")
 	}
+	// T03 autonomy consumes remediation events through its own inbox; this is
+	// deliberately separate from the ITSM incident.ticket/recovered streams.
+	r.Emit("event", "remediation.recovered", Str(i, "id"), M{"group_id": i["group_id"], "episode_id": e["id"], "occurred_at": end})
 	if i["linked"] == true {
 		handoff(r, i, e, true)
 	}
@@ -65,52 +68,27 @@ func silenceEnd(r *Request, id string) *time.Time {
 	Must(r.Row("SELECT max(ends_at) FROM silences WHERE rule_id=$1 AND cancelled_at IS NULL AND starts_at<=now() AND ends_at>now()", id).Scan(&stamp))
 	return stamp
 }
-func applyObservation(r *Request, s, rule Record, sig Observation) (string, string, string) {
-	key := r.Key(s.ID, sig.Environment, sig.Target, rule.ID, sig.Dimension)
-	r.Exec("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", key)
-	rows := r.Rows("SELECT * FROM incidents WHERE identity=$1 FOR UPDATE", key)
-	var i M
-	if len(rows) == 0 {
-		if sig.Status == "resolved" {
-			return "", "", "未找到对应触发，待核验"
-		}
-		i = r.One(`INSERT INTO incidents(rule_id,source_id,group_id,target,environment,dimension,identity)
- VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`, rule.ID, s.ID, s.Group, sig.Target, sig.Environment, sig.Dimension, key)
-	} else {
-		i = rows[0]
-	}
-	id := Str(i, "id")
-	existing := r.Rows("SELECT * FROM episodes WHERE incident_id=$1 AND since=$2 FOR UPDATE", id, sig.Started)
-	if len(existing) > 0 {
-		e := existing[0]
-		if e["recovered_at"] != nil {
-			logStep(r, i, e, "late", "历史轮次已恢复，忽略重复或迟到信号")
-		} else if sig.Status == "resolved" {
-			resolve(r, rule, i, e, sig.Ended, "来源确认恢复")
-		} else {
-			last := sig.Observed
-			if last.IsZero() {
-				last = Now()
-			}
-			e = r.One(`UPDATE episodes SET count=count+1,revision=revision+1,value=CASE WHEN $1>=last_seen THEN coalesce($2,value) ELSE value END,
-    last_seen=greatest($1,last_seen) WHERE id=$3 RETURNING *`, last, sig.Value, e["id"])
-			logStep(r, i, e, "repeat", "同轮持续触发")
-		}
-		return id, Str(e, "id"), ""
-	}
-	if sig.Status == "resolved" {
-		return "", "", "未找到相同起始时间的轮次"
-	}
-	if r.Exists("SELECT 1 FROM episodes WHERE incident_id=$1 AND (recovered_at IS NULL OR recovered_at>$2)", id, sig.Started) {
-		return "", "", "轮次重叠，需人工核验"
-	}
+
+// openEpisode opens a new round in an existing incident. The round freezes the
+// rule version, semantic epoch and recurrence window it was opened with, so a
+// later rule edit can never rewrite the history of an earlier round.
+func openEpisode(r *Request, rule Record, i M, sig Observation, semantic, window int) M {
 	last := sig.Observed
 	if last.IsZero() {
 		last = sig.Started
 	}
 	muted := silenceEnd(r, rule.ID)
-	e := r.One(`INSERT INTO episodes(incident_id,since,last_seen,value,severity,muted_until) VALUES($1,$2,$3,$4,$5,$6) RETURNING *`, id, sig.Started, last, sig.Value, rule.Data["severity"], muted)
+	e := r.One(`INSERT INTO episodes(incident_id,since,last_seen,value,severity,muted_until,rule_version,semantic_version,semantic_hash,recurrence_window_seconds)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, i["id"], sig.Started, last, sig.Value,
+		rule.Data["severity"], muted, rule.Revision, semantic, semanticFingerprint(rule.Data), window)
 	logStep(r, i, e, "fire", "收到触发信号")
+	// Offer the new episode to armed T03 autonomy policies. Policies decide
+	// whether to match; this event never executes anything by itself.
+	r.Emit("event", "remediation.opened", Str(i, "id"), M{
+		"group_id": i["group_id"], "incident_id": i["id"], "episode_id": e["id"], "rule_id": rule.ID,
+		"target_id": sig.Target, "environment": sig.Environment, "external_id": Str(rule.Data, "external_id"),
+		"metric": Str(rule.Data, "metric"), "severity": Str(e, "severity"), "value": sig.Value, "occurred_at": sig.Started,
+	})
 	if muted != nil {
 		logStep(r, i, e, "mute", "匹配规则静默窗口")
 	} else {
@@ -119,7 +97,117 @@ func applyObservation(r *Request, s, rule Record, sig Observation) (string, stri
 	if i["linked"] == true {
 		handoff(r, i, e, false)
 	}
-	return id, Str(e, "id"), ""
+	return e
+}
+
+// episodeMatchScore makes the choice deterministic if legacy data ever holds
+// the same source start time in more than one incident: prefer the current
+// rule semantic epoch, then an active round.
+func episodeMatchScore(e M, incidents map[string]M, semantic int) int {
+	inc := incidents[Str(e, "incident_id")]
+	score := 0
+	if intField(inc, "semantic_version", 1) == semantic {
+		score += 2
+	}
+	if e["recovered_at"] == nil {
+		score++
+	}
+	return score
+}
+
+func applyObservation(r *Request, s, rule Record, sig Observation) (string, string, string) {
+	key := r.Key(s.ID, sig.Environment, sig.Target, rule.ID, sig.Dimension)
+	r.Exec("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", key)
+	semantic := RuleSemanticVersion(rule.Data)
+	window := RuleRecurrenceWindow(rule.Data)
+	incidents := r.Rows("SELECT * FROM incidents WHERE identity=$1 AND rule_id=$2 ORDER BY created_at,id FOR UPDATE", key, rule.ID)
+	byID := map[string]M{}
+	ids := make([]string, 0, len(incidents))
+	for _, inc := range incidents {
+		id := Str(inc, "id")
+		byID[id] = inc
+		ids = append(ids, id)
+	}
+	// A previously seen source start time identifies one round wherever its
+	// incident is. Duplicate and late signals stay attached to that round's
+	// incident, even after a new incident was opened for later windows. This
+	// is what prevents an old recovery from closing a newer round.
+	if len(ids) > 0 {
+		matches := r.Rows("SELECT * FROM episodes WHERE incident_id=ANY($1::text[]) AND since=$2 FOR UPDATE", ids, sig.Started)
+		if len(matches) > 0 {
+			best := matches[0]
+			bestScore := episodeMatchScore(best, byID, semantic)
+			for _, candidate := range matches[1:] {
+				if score := episodeMatchScore(candidate, byID, semantic); score > bestScore {
+					best, bestScore = candidate, score
+				}
+			}
+			i := byID[Str(best, "incident_id")]
+			e := best
+			if e["recovered_at"] != nil {
+				logStep(r, i, e, "late", "历史轮次已恢复，忽略重复或迟到信号")
+			} else if sig.Status == "resolved" {
+				resolve(r, rule, i, e, sig.Ended, "来源确认恢复")
+			} else {
+				last := sig.Observed
+				if last.IsZero() {
+					last = Now()
+				}
+				e = r.One(`UPDATE episodes SET count=count+1,revision=revision+1,value=CASE WHEN $1>=last_seen THEN coalesce($2,value) ELSE value END,
+    last_seen=greatest($1,last_seen) WHERE id=$3 RETURNING *`, last, sig.Value, e["id"])
+				logStep(r, i, e, "repeat", "同轮持续触发")
+			}
+			return Str(i, "id"), Str(e, "id"), ""
+		}
+	}
+	if sig.Status == "resolved" {
+		if len(ids) == 0 {
+			return "", "", "未找到对应触发，待核验"
+		}
+		return "", "", "未找到相同起始时间的轮次"
+	}
+	// Only rounds belonging to the current rule semantic epoch can be
+	// continued. A rule semantic change, target/dimension replacement or a gap
+	// at/after the frozen W opens a new incident instead of reusing one.
+	var current M
+	for _, inc := range incidents {
+		if intField(inc, "semantic_version", 1) == semantic {
+			current = inc
+		}
+	}
+	if current != nil {
+		latest := r.Rows("SELECT * FROM episodes WHERE incident_id=$1 ORDER BY since DESC,id DESC LIMIT 1 FOR UPDATE", current["id"])
+		if len(latest) == 0 {
+			e := openEpisode(r, rule, current, sig, semantic, window)
+			return Str(current, "id"), Str(e, "id"), ""
+		}
+		prev := latest[0]
+		var recovered *time.Time
+		if stamp, ok := prev["recovered_at"].(time.Time); ok {
+			recovered = &stamp
+		}
+		outcome, reason := decideRecurrence(sig.Started, recovered, RuleRecurrenceWindow(prev))
+		if outcome == recurrencePending {
+			return "", "", reason
+		}
+		if outcome == recurrenceReuse {
+			// Guard against legacy/anomalous data with an older still-open
+			// round in the same incident; never overwrite the active round.
+			if r.Exists("SELECT 1 FROM episodes WHERE incident_id=$1 AND recovered_at IS NULL", current["id"]) {
+				return "", "", "轮次重叠，需人工核验"
+			}
+			e := openEpisode(r, rule, current, sig, semantic, window)
+			return Str(current, "id"), Str(e, "id"), ""
+		}
+	}
+	// First observation, gap >= W (including W=0), changed rule semantics or a
+	// changed candidate key: a new incident and round under the current rule
+	// version and W.
+	i := r.One(`INSERT INTO incidents(rule_id,source_id,group_id,target,environment,dimension,identity,rule_version,semantic_version,semantic_hash)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, rule.ID, s.ID, s.Group, sig.Target, sig.Environment, sig.Dimension, key,
+		rule.Revision, semantic, semanticFingerprint(rule.Data))
+	e := openEpisode(r, rule, i, sig, semantic, window)
+	return Str(i, "id"), Str(e, "id"), ""
 }
 
 func scheduled(s *Server) {

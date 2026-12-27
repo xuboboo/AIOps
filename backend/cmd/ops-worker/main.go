@@ -86,7 +86,7 @@ func inspect(ctx context.Context, t *execution.Task, work Work, i int, link *con
 			code = "authorization"
 		}
 	}()
-	for n, name := range work.Program.Checks {
+	for n, step := range work.Program.Steps() {
 		if ctx.Err() != nil {
 			return "stopped"
 		}
@@ -98,10 +98,12 @@ func inspect(ctx context.Context, t *execution.Task, work Work, i int, link *con
 		limited, stop := context.WithTimeout(ctx, time.Duration(work.Timeout)*time.Second)
 		var val controlledssh.Reading
 		var why string
-		if work.Program.Engine == "ansible-runner-v1" {
-			val, why = play(limited, name, link.Check)
+		if step.Action {
+			val, why = link.Remediate(limited, controlledssh.Action{Kind: step.Name, Service: step.Service})
+		} else if work.Program.Engine == "ansible-runner-v1" {
+			val, why = play(limited, step.Name, link.Check)
 		} else {
-			val, why = link.Check(limited, name)
+			val, why = link.Check(limited, step.Name)
 		}
 		if limited.Err() == context.DeadlineExceeded && why != "" {
 			why = "timeout"

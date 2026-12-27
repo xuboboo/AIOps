@@ -39,8 +39,11 @@ func TestAttestable(t *testing.T) {
 			t.Fatal(label, "accepted")
 		}
 	}
-	if _, reason := attestable(server, Record{Kind: "account", State: "active", Name: "root"}); reason == "" {
-		t.Fatal("root accepted")
+	if _, reason := attestable(server, Record{Kind: "account", State: "active", Name: "root"}); reason != "" {
+		t.Fatal("root should be structurally attestable; module-specific checks apply")
+	}
+	if !attestNameAllowed("bastion", "root") || attestNameAllowed("automation", "root") || attestNameAllowed("delivery", "root") {
+		t.Fatal("root must stay restricted to bastion")
 	}
 	if len(attestedPurposes) != 3 {
 		t.Fatal(attestedPurposes)

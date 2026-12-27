@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 import bcrypt
-from bootstrap import Bootstrap, private
+from bootstrap import Bootstrap, private, sql_text
 from catalog import ROOT, selected, publish_sql
 
 POSTGRES = 'postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325'
@@ -107,7 +107,7 @@ def service(image, **kwargs):
     return result
 
 
-def core_config(images, port):
+def core_config(images, port, *, scheme='http', bind='0.0.0.0'):
     pg = service(POSTGRES, networks=['data'], mem_limit='420m',
                  volumes=['database:/var/lib/postgresql/data','./secrets/postgres:/bootstrap:ro'],
                  entrypoint=['/bin/sh', '-ec', """cp /bootstrap/tls.key /var/lib/postgresql/server.key
@@ -141,7 +141,9 @@ exec /usr/local/bin/docker-entrypoint.sh postgres -c hba_file=/var/lib/postgresq
         svc = service(image['image'], networks=nets, volumes=mounts, cap_drop=['ALL'],
                       read_only=True, tmpfs=['/tmp:rw,noexec,nosuid,nodev,size=32m'], pull_policy='never')
         if gateway:
-            svc['ports'] = [f'127.0.0.1:{port}:443']
+            target = 443 if scheme == 'https' else 80
+            svc['ports'] = [f'{bind}:{port}:{target}']
+            svc['environment'] = {'AIOPS_GATEWAY_SCHEME': scheme}
         config['services'][name] = svc
     return config
 
@@ -227,11 +229,13 @@ class Deployment:
     def seed(self, manifests):
         b = self.bootstrap
         if self.sql("SELECT count(*) FROM platform.users") == "0":
-            password = b.secret('install/admin-password')
+            password = b.initial_admin_password()
+            username = b.admin_username()
             hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
             self.sql(f"""
               BEGIN; SET LOCAL search_path=platform;
-              INSERT INTO users(id,username,display_name,admin,password_hash) VALUES('{b.user}','admin','系统管理员',true,'{hashed}');
+              INSERT INTO users(id,username,display_name,admin,password_hash,must_change_password)
+              VALUES('{b.user}',{sql_text(username)},'系统管理员',true,{sql_text(hashed)},true);
               INSERT INTO groups(id,name,kind,protected) VALUES('{b.group}','平台运维组','team',true);
               INSERT INTO access_member VALUES('{b.group}','{b.user}');
               COMMIT;""")
@@ -241,7 +245,7 @@ class Deployment:
         expected = int(self.sql("SELECT version FROM platform.active_module_catalog"))
         self.sql(publish_sql(manifests, expected))
 
-    def initialize(self, manifests, port, *, assets=True, rebuild=None, shared=False):
+    def initialize(self, manifests, port, *, scheme='http', bind='0.0.0.0', assets=True, rebuild=None, shared=False):
         names = ['platform','gateway'] + [m['id'] for m in manifests]
         from shared import prepare, initialize
         from runners import active, networks
@@ -258,7 +262,7 @@ class Deployment:
                 print(f"Building {name}", flush=True)
                 images[name] = build_image(name, assets=assets)
         images = {k:images[k] for k in build_names}
-        config = core_config({k:images[k] for k in names},port)
+        config = core_config({k:images[k] for k in names},port,scheme=scheme,bind=bind)
         if shared:
             prepare(self,config)
             networks(self,config,images)
@@ -274,15 +278,19 @@ class Deployment:
             initialize(self)
         self.compose('up','-d','--wait','--wait-timeout','110','platform')
         self.compose('up','-d','--wait','--wait-timeout','110',*[n for n in build_names if n!='platform'])
-        print('Local console: https://localhost' + (f':{port}' if port!=443 else ''))
-        print(f"First login: admin, local secret file {self.where / 'secrets/install/admin-password'}")
+        host = 'localhost' if bind in ('127.0.0.1', 'localhost', '::1') else '<host>'
+        print(f"Console: {scheme}://{host}:{port}/")
+        print(f"First login: {self.bootstrap.admin_username()}, local secret file {self.where / 'secrets/install/admin-password'}")
+        print("The initial password must be changed on first login (V1.1 D-05).")
 
 
 def main():
     arg = argparse.ArgumentParser(description=__doc__)
     arg.add_argument('action',choices=['up','down','stop','start','ps','probe','build','config'])
     arg.add_argument('--project',default='aiops')
-    arg.add_argument('--port',type=int,default=443)
+    arg.add_argument('--port',type=int,default=10000)
+    arg.add_argument('--scheme',choices=['http','https'],default='http',help='V1.1 default is HTTP; HTTPS is optional hardening')
+    arg.add_argument('--bind',default='0.0.0.0',help='gateway host bind address; use 127.0.0.1 for loopback-only')
     arg.add_argument('--modules',nargs='*',default=None)
     arg.add_argument('--core',action='store_true')
     arg.add_argument('--shared',action='store_true')
@@ -298,7 +306,7 @@ def main():
                 run(npm,'--prefix','frontend','ci')
             run(npm,'--prefix','frontend','run','build')
         if a.action == 'up':
-            d.initialize(manifests,a.port,assets=not a.backend_only,rebuild=a.rebuild,shared=a.shared)
+            d.initialize(manifests,a.port,scheme=a.scheme,bind=a.bind,assets=not a.backend_only,rebuild=a.rebuild,shared=a.shared)
         else:
             from runners import active
             names=['platform','gateway']+[m['id'] for m in manifests]

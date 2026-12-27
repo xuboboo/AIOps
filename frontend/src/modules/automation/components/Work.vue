@@ -34,6 +34,8 @@ function compareProgram(program:Row){
  if(original.engine!==program.engine)differences.push('引擎 '+original.engine+' → '+program.engine)
  if(original.risk!==program.risk)differences.push('风险 '+original.risk+' → '+program.risk)
  if(original.checks.join()!==program.checks.join())differences.push('步骤 '+original.checks.map((k:string)=>checks[k]).join('、')+' → '+program.checks.map((k:string)=>checks[k]).join('、'))
+ const actionText=(p:Row)=>(p.actions||[]).map((a:Row)=>a.kind+':'+a.service).join(',')||'无'
+ if(actionText(original)!==actionText(program))differences.push('白名单动作 '+actionText(original)+' → '+actionText(program))
  return differences.join('；')||'执行内容相同'
 }
 const data=ref<Row>({page:1,page_size:10,total:0,items:[]}),counts=ref<Row>({}),q=ref(''),filter=ref('')
@@ -71,6 +73,14 @@ function edit(v?:Row,script?:Row){
  const copy=script?JSON.parse(JSON.stringify(script.program)):{engine:'go-ssh',risk:'L1',checks:['health']}
  form.value={name:v?.name,group_id:v?.group_id||groups.value[0]?.id,id:v?.id,revision:v?.revision,program:copy}
  dialog.value='edit'
+}
+function toggleAction(e:Event){
+ const on=(e.target as HTMLInputElement).checked
+ if(on)form.value.program.actions=[{kind:'restart-service',service:''}]
+ else delete form.value.program.actions
+}
+function setActionService(e:Event){
+ if(form.value.program.actions?.[0])form.value.program.actions[0].service=(e.target as HTMLInputElement).value.trim()
 }
 async function inspect(v:Row){
  await safe(async()=>{version.value=await api(root+'templates/'+v.id);reference.value=version.value?.data.active||version.value?.data.versions.at(-1)?.version;dialog.value='versions'})
@@ -183,8 +193,14 @@ onUnmounted(close)
   <h2>标准检查步骤</h2>
   <label class="check" v-for="(label,k) in checks" :key="k"><input type="checkbox" v-model="form.program.checks" :value="k">{{label}}</label>
   <small>按选择顺序执行　{{form.program.checks.map((k:string)=>checks[k]).join(' → ')}}</small>
-  <p class="notice">标准检查只有健康、运行时长、磁盘三项，只能在已登记主机证明的隔离测试主机上执行。未经验证的脚本、写入、命令行和引擎均不开放。</p>
- </div>
+  <template v-if="form.program.engine==='go-ssh' && form.program.risk==='L2'">
+   <h2>可选白名单动作（仅自主处置）</h2>
+   <label class="check"><input type="checkbox" :checked="form.program.actions?.length===1" @change="toggleAction">重启服务（先执行该动作，再运行上方标准检查作为后置验证）</label>
+   <label v-if="form.program.actions?.length">服务名<input :value="form.program.actions[0]?.service||''" @input="setActionService" required maxlength="64" placeholder="例如 nginx 或 api-worker@prod" spellcheck="false"></label>
+   <small>动作模板必须为 Go SSH + L2，并至少勾选一项后置检查；经独立审核后才可用于自主处置策略。动作只能选择需求中预审的白名单助手，不允许任意命令/参数。</small>
+  </template>
+  <p class="notice">标准检查只有健康、运行时长、磁盘三项，只能在已登记主机证明的隔离测试主机上执行。未经验证的脚本、命令行和引擎仍不开放；重启服务仅能通过白名单助手执行，生产主机门禁未开放。</p>
+</div>
 </Modal>
 <Modal v-if="dialog==='versions'&&version" :busy="busy" :title="version.name+' · 版本记录'" wide readonly @close="close">
  <div class="stack">

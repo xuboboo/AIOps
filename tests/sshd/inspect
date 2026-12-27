@@ -4,6 +4,13 @@ set -eu
 export PATH=/usr/bin:/bin
 case "$SSH_ORIGINAL_COMMAND" in
   inspect-health|inspect-space|inspect-uptime) printf '%s\n' "$SSH_ORIGINAL_COMMAND" >> /run/received ;;
+  remediate-restart-service:*)
+    svc="${SSH_ORIGINAL_COMMAND#remediate-restart-service:}"
+    case "$svc" in
+      ''|*[!A-Za-z0-9_.@-]*) printf '%s\n' blocked >> /run/received; exit 126 ;;
+    esac
+    printf '%s\n' "$SSH_ORIGINAL_COMMAND" >> /run/received
+    ;;
   *) printf '%s\n' blocked >> /run/received; exit 126 ;;
 esac
 case "$(cat /lab/delay)" in
@@ -16,4 +23,5 @@ case "$SSH_ORIGINAL_COMMAND" in
   inspect-health) printf '1\n' ;;
   inspect-uptime) cut -d. -f1 /proc/uptime ;;
   inspect-space) df -P / | awk 'END {sub(/%/,"",$5);print $5}' ;;
+  remediate-restart-service:*) printf '1\n' ;;
 esac

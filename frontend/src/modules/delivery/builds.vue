@@ -50,6 +50,8 @@ onUnmounted(close)
 <Modal v-if="rec&&dialog==='detail'" wide readonly :title="'构建 #'+rec.seq+' · '+status[rec.state]" @close="close">
 <div class="stack">
 <div class="row"><b>流水线 v{{rec.version}}</b><span class="tag">{{rec.trigger_type}}</span><span>{{rec.parameter}}</span><span class="spacer"/><span>{{since(rec)}}</span></div>
+<div v-if="Object.keys(rec.inputs||{}).length" class="card pad"><b>构建参数</b>
+ <p v-for="(v,k) in rec.inputs" :key="k"><code>{{k}}</code> = <span class="param-value">{{v}}</span></p></div>
 <div class="card pad"><p>{{rec.ref}} · <code>{{rec.commit_id}}</code></p><p class="muted">节点 {{short(rec.node_id)}} · {{stamp(rec.started_at)}} — {{stamp(rec.ended_at)}}</p>
 <p class="muted">请求 {{rec.request_id}} · 发起人 {{short(rec.actor)}}</p></div>
 <div v-if="rec.cancellation||rec.cancel_reason" class="notice">{{short(rec.cancelled_by)}} 于 {{stamp(rec.cancelled_at)}} 中断 · {{reasons[rec.cancel_reason]}}</div>
@@ -77,4 +79,4 @@ onUnmounted(close)
 <p class="notice">正在运行的步骤需等待停止确认。结果不明时，构建锁会保留。</p>
 </Modal>
 </template>
-<style scoped>.step{padding-bottom:8px;border-bottom:1px solid var(--line)}code{overflow-wrap:anywhere;font-size:12px}.step svg{color:#12846c}</style>
+<style scoped>.step{padding-bottom:8px;border-bottom:1px solid var(--line)}code{overflow-wrap:anywhere;font-size:12px}.step svg{color:#12846c}.param-value{white-space:pre-wrap;overflow-wrap:anywhere}</style>

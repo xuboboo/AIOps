@@ -18,11 +18,25 @@ def chrome(p, store=STORE):
     return p.chromium.launch(channel="chrome",headless=True,args=["--ignore-certificate-errors-spki-list="+pin])
 
 
-def login(page,username="admin",password=None, *, base=BASE):
+def login(page,username="admin",password=None, *, base=BASE,secret=None):
+    target = secret or (STORE/'install/admin-password')
+    initial = password or target.read_text().strip()
     page.goto(base,wait_until='domcontentloaded')
     page.locator('input[autocomplete="username"]').fill(username)
-    page.locator('input[autocomplete="current-password"]').fill(password or (STORE/'install/admin-password').read_text().strip())
+    page.locator('input[autocomplete="current-password"]').fill(initial)
     page.get_by_role("button",name="登录",exact=True).click()
+    page.locator('.page-head,.first-login').first.wait_for(timeout=12000)
+    if page.locator('.first-login').count():
+        # V1.1 D-05: first login requires replacing the published password.
+        fresh = 'Ui-' + uid()
+        form = page.locator('.first-login')
+        form.locator('input[autocomplete="current-password"]').fill(initial)
+        form.locator('input[autocomplete="new-password"]').nth(0).fill(fresh)
+        form.locator('input[autocomplete="new-password"]').nth(1).fill(fresh)
+        form.get_by_role('button',name='保存并进入',exact=True).click()
+        page.locator('.page-head').wait_for(timeout=15000)
+        if username == 'admin':
+            target.write_text(fresh, encoding='utf-8')
     page.locator('.page-head').wait_for(timeout=10000)
     page.locator('.login-form,.page-head').first.wait_for(timeout=12000)
     page.evaluate('document.fonts.ready')
@@ -58,7 +72,7 @@ def main(local=False):
         page.set_viewport_size({'width':390,'height':844})
         snap(page,'signin-mobile',output)
         page.set_viewport_size({'width':1440,'height':900})
-        login(page,password=(store/"install/admin-password").read_text().strip(),base=base)
+        login(page,password=(store/"install/admin-password").read_text().strip(),base=base,secret=store/"install/admin-password")
         snap(page,'home',output)
         page.get_by_role('link',name='组织管理').click()
         page.get_by_role('link',name='成员',exact=True).click()

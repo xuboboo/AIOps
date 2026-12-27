@@ -41,12 +41,32 @@ func start(r *Request) any {
 	Check(cfg.Recipe.Capability() == place.Capability && cfg.Recipe.Region == place.Region && (cfg.Recipe.Node == "" || cfg.Recipe.Node == place.Node), "执行环境与版本不符")
 	src := As[infra.Object](row["source"])
 	body := r.Storage().Get(r, src)
-	if !SafeSource(body) {
+	sourceKind := Str(row, "source_kind")
+	if sourceKind == "" {
+		sourceKind = "single"
+	}
+	inputs := As[map[string]string](row["inputs"])
+	resolved, validInputs := cfg.Recipe.Resolve(inputs)
+	if !validInputs || !slices.Equal(keysOf(resolved), keysOf(inputs)) || Digest(JSON(resolved)) != Digest(JSON(inputs)) {
+		guard(r)
+	}
+	if sourceKind == "single" && !SafeSource(body) || sourceKind == "archive" && (len(body) == 0 || cfg.Recipe.Mode != "native") ||
+		sourceKind != "single" && sourceKind != "archive" {
 		guard(r)
 	}
 	r.Exec("UPDATE builds SET state='running',started_at=clock_timestamp() WHERE id=$1", cl.Job)
 	note(r, cl.Job, "build", "start", "running")
-	return BuildInput{Recipe: cfg.Recipe, Version: a.Manifest.Version, Commit: Str(row, "commit_id"), Source: body, Digest: src.Digest, Parameter: Str(row, "parameter")}
+	return BuildInput{Recipe: cfg.Recipe, Version: a.Manifest.Version, Commit: Str(row, "commit_id"), Source: body, Digest: src.Digest,
+		Parameter: Str(row, "parameter"), SourceKind: sourceKind, Params: inputs}
+}
+
+func keysOf(v map[string]string) []string {
+	out := make([]string, 0, len(v))
+	for k := range v {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }
 func validCode(code string) bool {
 	return OneOf(code, "", "policy", "compile", "validation", "engine", "digest", "unknown", "archive", "test", "workspace", "access", "stopped", "timeout", "unavailable")

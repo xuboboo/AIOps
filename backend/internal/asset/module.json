@@ -102,6 +102,15 @@
         "asset.environment.read",
         "asset.environment.create"
       ]
+    },
+    {
+      "path": "bastion",
+      "label": "运维访问",
+      "order": 6,
+      "any": [
+        "asset.server.read",
+        "asset.account.read"
+      ]
     }
   ],
   "health": {

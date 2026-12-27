@@ -12,9 +12,10 @@ import (
 )
 
 type request struct {
-	Ref       string `json:"ref"`
-	Parameter string `json:"parameter"`
-	Revision  int    `json:"revision"`
+	Ref       string            `json:"ref"`
+	Parameter string            `json:"parameter"`
+	Revision  int               `json:"revision"`
+	Inputs    map[string]string `json:"inputs"`
 }
 type trigger struct{ kind, id, digest, commit, previous string }
 
@@ -36,9 +37,6 @@ func launch(r *Request, v Record, in request, event trigger) any {
 		same(r, v.Group, items...)
 		Permit(cfg.Recipe.Manual)
 	}
-	if event.kind == "webhook" {
-		Permit(cfg.Recipe.Mode == "container")
-	}
 	existing := r.Rows("SELECT id,event_digest FROM builds WHERE pipeline_id=$1 AND trigger_type=$2 AND event_id=$3", v.ID, event.kind, event.id)
 	if len(existing) != 0 {
 		Check(event.digest == existing[0]["event_digest"], "事件标识与原始载荷不一致")
@@ -53,6 +51,10 @@ func launch(r *Request, v Record, in request, event trigger) any {
 	}
 	if in.Ref == "" {
 		in.Ref = "refs/heads/" + cfg.Branch
+	}
+	inputs, validInputs := cfg.Recipe.Resolve(in.Inputs)
+	if !validInputs {
+		Fail(400, "inputs", "构建参数不符合流水线定义")
 	}
 	id := NewID()
 	var a Authority
@@ -75,15 +77,25 @@ func launch(r *Request, v Record, in request, event trigger) any {
 		return M{"skipped": true}
 	}
 	var source Source
-	git(r, repo, access(a), "git_source", M{"commit": commit}, &source)
-	if source.Commit != commit || !SafeSource(source.Main) {
+	sourceKind := "single"
+	if directRepo(repo) {
+		source = directSource(r, repo, commit)
+		sourceKind = "archive"
+	} else {
+		git(r, repo, access(a), "git_source", M{"commit": commit}, &source)
+	}
+	if source.Commit != commit || sourceKind == "single" && !SafeSource(source.Main) || sourceKind == "archive" && len(source.Archive) == 0 {
 		guard(r)
 	}
-	ref := r.Storage().Put(r, "sources", id, source.Main)
+	body := source.Main
+	if sourceKind == "archive" {
+		body = source.Archive
+	}
+	ref := r.Storage().Put(r, "sources", id, body)
 	row := r.One(`INSERT INTO builds(id,project_id,pipeline_id,version,repository_id,actor,request_id,receipt,trigger_type,event_id,event_digest,
- commit_id,ref,parameter,source,authority,state,previous_build)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'queued',nullif($17,'')) RETURNING id,seq,state,commit_id,version,request_id`,
-		id, cfg.Project, v.ID, v.Revision, repo.ID, a.Subject, r.ID, r.Identity.Receipt, event.kind, event.id, event.digest, commit, in.Ref, in.Parameter, ref, a, event.previous)
+ commit_id,ref,parameter,source,source_kind,inputs,authority,state,previous_build)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'queued',nullif($19,'')) RETURNING id,seq,state,commit_id,version,request_id`,
+		id, cfg.Project, v.ID, v.Revision, repo.ID, a.Subject, r.ID, r.Identity.Receipt, event.kind, event.id, event.digest, commit, in.Ref, in.Parameter, ref, sourceKind, inputs, a, event.previous)
 	for i, st := range cfg.Recipe.Steps {
 		mode := cfg.Recipe.Mode
 		if st.Kind == "image" {
@@ -126,7 +138,7 @@ func hook(r *Request) any {
 	}
 	Require(json.Unmarshal(r.Raw(), &data) == nil, "事件不可解析")
 	repo := r.Fetch("repository", cfg.Repo, false)
-	Permit(data.Repository.URL == repo.Data["url"])
+	Permit(sameGitRepositoryURL(data.Repository.URL, Str(repo.Data, "url")))
 	delivery := r.R.Header.Get("X-GitHub-Delivery")
 	eventType := r.R.Header.Get("X-GitHub-Event")
 	Require(Label.MatchString(delivery), "需要事件编号")
@@ -265,7 +277,7 @@ func retry(r *Request) any {
 	if v.Mode == "latest" {
 		ref = "refs/heads/" + Str(pipe.Data, "branch")
 	}
-	return launch(r, pipe, request{Ref: ref, Parameter: Str(row, "parameter"), Revision: pipe.Revision}, trigger{kind: v.Mode, id: NewID(), digest: Digest(r.Raw()), previous: r.Resource})
+	return launch(r, pipe, request{Ref: ref, Parameter: Str(row, "parameter"), Revision: pipe.Revision, Inputs: As[map[string]string](row["inputs"])}, trigger{kind: v.Mode, id: NewID(), digest: Digest(r.Raw()), previous: r.Resource})
 }
 func cancelBuild(r *Request) any {
 	var in struct{ Reason string }

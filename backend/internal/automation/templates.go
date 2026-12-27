@@ -127,5 +127,6 @@ func Configure(s *Server) {
 	s.Service("POST", "execution/step", "worker.step", step)
 	s.Service("POST", "execution/record", "worker.record", record)
 	s.Service("POST", "execution/finish", "worker.finish", finish)
+	autonomyRoutes(s)
 	go reconcile(s)
 }

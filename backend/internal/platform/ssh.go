@@ -61,8 +61,8 @@ type sshAttest struct {
 
 type sshBinding struct {
 	p.SSHEndpoint
-	Issuer, Executor, Pool, Credential, Group, HostAction, AccountAction string
-	Expires                                                              time.Time
+	Issuer, IssuerName, Executor, Pool, Credential, Group, HostAction, AccountAction string
+	Expires                                                                          time.Time
 }
 
 func (b sshBinding) items() []p.Item {
@@ -75,18 +75,20 @@ func sshBindingFor(c *C, issuer, group, server, account string) sshBinding {
 	var b sshBinding
 	b.Issuer, b.Group, b.Server, b.Account = issuer, group, server, account
 	err := c.Row(`SELECT x.executor,x.pool,host(x.address),x.port,x.host_key,x.region,x.username,x.principal,
- x.server_action,x.account_action,x.credential_id,x.credential_version,x.generation,least(x.expires_at,k.expires_at)
+ x.server_action,x.account_action,x.credential_id,x.credential_version,x.generation,least(x.expires_at,k.expires_at),issuer.name
  FROM ssh_attestations x JOIN services agent ON agent.id=x.executor AND agent.enabled
+ JOIN services issuer ON issuer.id=x.issuer
  JOIN credentials k ON k.id=x.credential_id AND k.version=x.credential_version AND k.kind='ssh'
  JOIN resources h ON h.id=x.server_id AND h.resource_type='server' AND h.state='active'
  JOIN resources a ON a.id=x.account_id AND a.resource_type='account' AND a.service_id=h.service_id AND a.state='active'
  JOIN credential_references cr ON cr.consumer=x.reference_consumer AND cr.credential_id=k.id AND cr.service_id=a.service_id
  WHERE x.server_id=$1 AND x.account_id=$2 AND x.issuer=$3 AND k.group_id=$4 AND h.group_id=$4 AND a.group_id=$4
  AND k.revoked_at IS NULL AND k.expires_at>now() AND x.enabled AND x.expires_at>now()`, server, account, issuer, group).
-		Scan(&b.Executor, &b.Pool, &b.Address, &b.Port, &b.HostKey, &b.Region, &b.User, &b.Principal, &b.HostAction, &b.AccountAction, &b.Credential, &b.Version, &b.Generation, &b.Expires)
+		Scan(&b.Executor, &b.Pool, &b.Address, &b.Port, &b.HostKey, &b.Region, &b.User, &b.Principal, &b.HostAction, &b.AccountAction, &b.Credential, &b.Version, &b.Generation, &b.Expires, &b.IssuerName)
 	Must(err)
 	ip, e := netip.ParseAddr(b.Address)
-	Permit(e == nil && ip.IsPrivate() && safeName.MatchString(b.Principal) && safeName.MatchString(b.User) && b.User != "root" && len(b.HostKey) > 40)
+	Permit(e == nil && ip.IsPrivate() && safeName.MatchString(b.Principal) && safeName.MatchString(b.User) &&
+		(b.User != "root" || b.IssuerName == "bastion") && len(b.HostKey) > 40)
 	return b
 }
 func (s *Server) sshRoutes() {
@@ -150,7 +152,14 @@ func (s *Server) sshRoutes() {
 				end = b.Expires
 			}
 			Check(end.After(now.Add(2*time.Second)), "凭据或委托即将过期")
-			cert := &ssh.Certificate{Key: pub, Serial: uint64(now.UnixNano()), CertType: ssh.UserCert, KeyId: v.Job, ValidPrincipals: []string{b.Principal}, ValidAfter: uint64(now.Unix() - 2), ValidBefore: uint64(end.Unix())}
+			perms := ssh.Permissions{}
+			// OpenSSH rejects a PTY request when the user certificate does not
+			// carry permit-pty. Only the bastion issuer gets that extension;
+			// automation and delivery keep their no-PTY certificates.
+			if b.IssuerName == "bastion" {
+				perms.Extensions = map[string]string{"permit-pty": ""}
+			}
+			cert := &ssh.Certificate{Key: pub, Serial: uint64(now.UnixNano()), CertType: ssh.UserCert, KeyId: v.Job, ValidPrincipals: []string{b.Principal}, ValidAfter: uint64(now.Unix() - 2), ValidBefore: uint64(end.Unix()), Permissions: perms}
 			Must(cert.SignCert(rand.Reader, signer))
 			c.Resource = b.Account
 			audit(c, "allowed")
@@ -194,7 +203,8 @@ func (s *Server) sshRoutes() {
 			Visible(c.Row("SELECT expires_at FROM credentials WHERE id=$1 AND kind='ssh' AND group_id=$2 AND revoked_at IS NULL AND expires_at>now() FOR SHARE", v.Credential, v.Group).Scan(&credential) == nil)
 			Permit(c.Exists("SELECT 1 FROM credential_references WHERE credential_id=$1 AND service_id=$2 AND consumer=$3", v.Credential, c.Service, v.Consumer))
 			credentialAccess(c, v.Credential, v.Group)
-			Require(attestedAddress(v.Address) && v.Port >= 1 && v.Port <= 65535 && safeName.MatchString(v.Region) && safeName.MatchString(v.Username) && v.Username != "root" && safeName.MatchString(v.Principal) && hostKeyRE.MatchString(v.HostKey), "主机证明无效，请核对地址、principal 与指纹")
+			Require(attestedAddress(v.Address) && v.Port >= 1 && v.Port <= 65535 && safeName.MatchString(v.Region) && safeName.MatchString(v.Username) &&
+				(v.Username != "root" || v.Module == "bastion") && safeName.MatchString(v.Principal) && hostKeyRE.MatchString(v.HostKey), "主机证明无效，请核对地址、principal 与指纹")
 			expires, reason := attestExpiry(v.Days, credential)
 			Require(reason == "", reason)
 			Check(!c.Exists(`SELECT 1 FROM ssh_attestations WHERE (credential_id=$1 OR principal=$2) AND NOT (server_id=$3 AND account_id=$4 AND issuer=$5)`,

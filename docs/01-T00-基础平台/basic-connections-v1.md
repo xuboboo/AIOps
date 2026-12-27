@@ -1,5 +1,7 @@
 # B08 连接管理：接入与验收
 
+> **V1.1 回填口径（2026-12-23）**：按[用户决策覆盖记录 V1.1](../00-总体架构与公共契约/user-decisions-v1.1.md)执行——默认 Web 端口 HTTP 直出、不强制 443/SSL；内部 mTLS 为可选生产加固（开发默认 HTTP + 服务 Token/身份头）；出站首期默认允许；执行池首期同机逻辑隔离；Langfuse 不设额外限制；T07 底座为 WeKnora。本文与上述冲突的旧表述以本口径及覆盖记录为准。
+
 五类连接的功能边界见 [Basic V1.0 第三节](basic-v1.md)。以下为扩展验收目标，不代表全部连接器已上线。
 
 |类别|最小联验场景|
@@ -15,16 +17,22 @@
 ## PostgreSQL 数据源试点
 
 1. 在安全与审计 → 凭据管理创建 password 凭据。使用目标库专用最小权限账号，记录凭据 ID。连接管理者须具备连接管理权限并属于相应凭据授权组。
-2. 管理员在连接管理 → 登记目标选择 PostgreSQL，填写目标域名、端口、数据库、登录名、凭据和签发服务器证书的 CA。平台校验 DNS 名称、公开 PEM 证书（不含私钥）和凭据归属，不接受浏览器传入的 DSN。每个目标绑定指定凭据，禁止复用平台运行账号。登记走 `POST /api/v1/connection-targets`，主机名和端口登记后不能修改，只能停用。
+2. 部署方审核目标域名、端口、数据库、登录名和签发服务器证书的 CA。使用数据库所有者通过参数绑定执行以下模板，不接受浏览器传入的 DSN。CA 为公开 PEM 证书，不含私钥。每个目标绑定指定凭据，禁止复用平台运行账号。
+
+```sql
+INSERT INTO platform.connection_target(name,host,port,dbname,login,credential_id,ca_pem)
+VALUES ($1,$2,$3,$4,$5,$6,$7);
+```
+
 3. 连接管理 → 其他连接 → PostgreSQL，选择已批准目标并新增连接。测试只执行 TLS 连接与 Ping，校验主机名和证书链，5 秒超时，不执行自定义查询。状态是上次手动测试结果，不代表持续可用。更换目标或轮换凭据后重新测试。
 4. 在引用方登记模块及资源标识。PUT `/api/v1/connections/:id/references` 请求 `{"consumer":"delivery/project-1","attached":true}`。重复登记不会新增记录。停用后不能测试或新增引用；业务停止使用后可将 attached 设为 false 解除登记。存在引用时删除返回 409。登记仅记录依赖，不授予凭据权限，也不会自动发现未登记的依赖。
-5. 管理员可将目标停用（`PUT /api/v1/connection-targets/:id`，`{"enabled":false}`），停止所有关联连接的新测试。目标只停用不删除；删除连接不会删除目标或凭据。
+5. 部署方可将目标 enabled 设为 false，停止所有关联连接的新测试。删除连接不会删除目标或凭据。
 
 复验：仓库根目录 PowerShell 7 运行 `./deploy/basic/test.ps1`。TestBasicAccess/PostgresTLS 使用独立临时库和短期回环证书，覆盖真实 TLS Ping、轮换后状态失效、停用、引用权限与删除保护。测试不会为实际实例添加目标。
 
 ## HTTPS 健康端点
 
-模型服务、消息渠道分别设置 provider 为 model、message，可在连接管理内登记。对象存储目前没有对应的目标类型：制品、附件和会话录像使用部署时按业务配置的对象存储。登记时提供 name、host、port、health_path、credential_id 和 ca_pem，平台按 provider 固定允许的操作。仅使用专用 key 类型凭据；该目标必须支持 Bearer 鉴权的只读 GET。使用可信 CA 和主机名验证，禁止重定向。只有 2xx 表示检查通过。不代表已验证模型推理或实际消息投递。无此端点的服务需另接适配器。
+对象存储、模型服务、消息渠道分别设置 provider 为 storage、model、message。部署方为 connection_target 指定 name、provider、host、port、health_path、credential_id 和 ca_pem。仅使用专用 key 类型凭据；该目标必须支持 Bearer 鉴权的只读 GET。使用可信 CA 和主机名验证，禁止重定向。只有 2xx 表示检查通过。不代表已验证对象读写、模型推理或实际消息投递。无此端点的服务需另接适配器。
 
 ## 模块按 ID 解析与探测（T00 第一阶段）
 

@@ -35,7 +35,9 @@ func New(ctx context.Context, pool *pgxpool.Pool, key []byte) *Server {
 	s.deliveryRoutes()
 	s.sshRoutes()
 	s.dispatchRoutes(ctx)
+	s.occupancyRoutes()
 	go s.sweep(ctx)
+	go s.occupancySweep(ctx)
 	return s
 }
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
@@ -132,6 +134,9 @@ func userAuth(c *C) {
 		unauthOnMissing(err)
 	}
 	checkMaintenance(c)
+	if !passwordChangeAllowed(c.Action) && c.Exists("SELECT 1 FROM users WHERE id=$1 AND must_change_password", c.Subject) {
+		Fail(403, "password_change_required", "首次登录须先修改初始密码")
+	}
 }
 func checkMaintenance(c *C) {
 	if !c.Admin && c.Exists("SELECT 1 FROM (SELECT body FROM platform_settings ORDER BY version DESC LIMIT 1) s WHERE (body->>'maintenance')::boolean") {

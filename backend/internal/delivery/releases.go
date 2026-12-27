@@ -5,7 +5,9 @@ import (
 	p "github.com/xuboboo/AIOps/backend/pkg/platformv1"
 	"github.com/xuboboo/AIOps/backend/pkg/targetv1"
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
+	"path"
 	"slices"
+	"strings"
 )
 
 type plan struct {
@@ -14,6 +16,7 @@ type plan struct {
 	App           string          `json:"application_id"`
 	Env           string          `json:"environment_id"`
 	Target        targetv1.Target `json:"target"`
+	Directory     string          `json:"directory,omitempty"`
 	Action        string          `json:"action"`
 	Origin        string          `json:"origin"`
 	Previous      string          `json:"previous_id"`
@@ -26,23 +29,46 @@ type plan struct {
 
 func createEnv(r *Request) any {
 	var v struct {
-		Name    string
-		App     string `json:"application_id"`
-		Server  string `json:"server_id"`
-		Account string `json:"account_id"`
+		Name      string
+		App       string `json:"application_id"`
+		Server    string `json:"server_id"`
+		Account   string `json:"account_id"`
+		Directory string `json:"directory"`
 	}
 	input(r, &v)
 	app := r.Get("application", v.App, "read")
 	r.CanCreate("environment", app.Group)
 	t := targetv1.Resolve(r, v.Server, v.Account, app.Group)
 	same(r, app.Group, append(t.Items(r.S.Name), r.Item("project", "edit", Str(app.Data, "project_id")), r.Item("application", "read", app.ID))...)
-	Check(t.Host.User == "publisher", "需要独立的测试发布账号")
 	name := Text(v.Name, 96)
-	return r.Create("environment", name, app.Group, r.Key(v.App, name), "active", M{"application_id": v.App, "target": t})
+	directory := deploymentDirectory(v.Directory)
+	return r.Create("environment", name, app.Group, r.Key(v.App, name), "active", M{"application_id": v.App, "target": t, "directory": directory})
 }
+
+// deploymentDirectory is chosen by the deployment configuration owner, not by
+// a browser-supplied path at execution time. It may be under a chroot or an
+// ordinary account's filesystem view; only canonical absolute paths are kept.
+func deploymentDirectory(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "/artifacts"
+	}
+	Require(len(s) <= 512 && strings.HasPrefix(s, "/") && !strings.ContainsAny(s, "\x00\r\n"), "部署目录必须是绝对路径")
+	for _, part := range strings.Split(s, "/") {
+		Require(part != ".." && part != ".", "部署目录不能包含相对路径")
+	}
+	clean := path.Clean(s)
+	Require(clean != "/", "不能部署到文件系统根目录")
+	return clean
+}
+
 func environmentView(r *Request, v Record) Record {
 	t := As[targetv1.Target](v.Data["target"])
-	v.Data = M{"application_id": v.Data["application_id"], "server_id": t.Host.Server, "region": t.Host.Region}
+	directory := Str(v.Data, "directory")
+	if directory == "" {
+		directory = "/artifacts"
+	}
+	v.Data = M{"application_id": v.Data["application_id"], "server_id": t.Host.Server, "region": t.Host.Region, "directory": directory, "account_id": t.Host.Account}
 	return v
 }
 func live(r *Request, app, env string) (string, string, string) {
@@ -82,7 +108,11 @@ func draft(r *Request) any {
 	env := r.Get("environment", v.Env, "read")
 	Permit(env.Group == app.Group && env.Data["application_id"] == app.ID)
 	target := As[targetv1.Target](env.Data["target"])
-	cfg := plan{Group: app.Group, App: app.ID, Env: env.ID, Target: target, Project: Str(app.Data, "project_id"),
+	directory := Str(env.Data, "directory")
+	if directory == "" {
+		directory = "/artifacts"
+	}
+	cfg := plan{Group: app.Group, App: app.ID, Env: env.ID, Target: target, Directory: directory, Project: Str(app.Data, "project_id"),
 		Action: v.Action, Origin: "center", Justification: Text(v.Justification, 240)}
 	r.CanCreate("release", app.Group)
 	same(r, cfg.Group, cfg.applicants(r)...)
@@ -131,8 +161,12 @@ func snapshot(row M) plan {
 func (v plan) current(r *Request) M {
 	env := r.Fetch("environment", v.Env, false)
 	app := r.Fetch("application", v.App, false)
+	directory := Str(env.Data, "directory")
+	if directory == "" {
+		directory = "/artifacts"
+	}
 	Permit(app.Group == v.Group && app.Data["project_id"] == v.Project && env.Group == v.Group && env.Data["application_id"] == v.App &&
-		app.State == "active" && env.State == "active" && v.Target == As[targetv1.Target](env.Data["target"]))
+		app.State == "active" && env.State == "active" && v.Target == As[targetv1.Target](env.Data["target"]) && v.Directory == directory)
 	previous, before, rollback := live(r, v.App, v.Env)
 	Check(previous == v.Previous && v.Before == before && (v.Action != "rollback" || rollback == v.Artifact), "已有更新发布，需重新申请")
 	file := artifact(r, v.Artifact, false)
@@ -149,6 +183,7 @@ func publicRelease(r *Request, row M, details bool) M {
 	row["project_id"] = v.Project
 	row["server_id"] = v.Target.Host.Server
 	row["build_id"] = v.Build
+	row["directory"] = v.Directory
 	if details {
 		row["justification"] = v.Justification
 		row["configuration"] = r.Exists("SELECT 1 FROM artifacts WHERE id=$1 AND name LIKE '%.config.json'", v.Artifact)

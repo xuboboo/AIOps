@@ -12,6 +12,13 @@ import (
 // attestedPurposes are the modules that open an SSH session through an account.
 var attestedPurposes = []string{"automation", "bastion", "delivery"}
 
+// root is only attestable for the bastion module, where the policy,
+// approval and session audit are mandatory. Automation and delivery keep
+// their non-root invariant.
+func attestNameAllowed(module, name string) bool {
+	return module == "bastion" || name != "root"
+}
+
 // attestable reports the port of a server record that can carry a host
 // attestation, or why it cannot. Address, port and region come from the record
 // itself, so the attested identity is exactly the one targetv1 verifies later.
@@ -32,9 +39,6 @@ func attestable(server, account Record) (int, string) {
 	}
 	if Str(server.Data, "region") == "" {
 		return 0, "服务器缺少网络区域"
-	}
-	if account.Name == "root" {
-		return 0, "root 账号不能登记主机证明"
 	}
 	return int(port), ""
 }
@@ -66,6 +70,7 @@ func attestationRoutes(s *Server) {
 		server := r.Get("", Str(v.Data, "resource_id"), "read")
 		port, reason := attestable(server, v)
 		Require(OneOf(module, attestedPurposes...) && slices.Contains(Strings(v.Data, "purposes"), module), "账号未登记该用途")
+		Require(attestNameAllowed(module, v.Name), "root 账号仅可用于堡垒机")
 		Require(reason == "", reason)
 		Permit(v.Group == server.Group)
 		r.CanCreate("account", v.Group)

@@ -6,6 +6,7 @@ type ReleaseInput struct {
 	Endpoint    p.SSHEndpoint `json:"endpoint"`
 	Application string        `json:"application_id"`
 	Environment string        `json:"environment_id"`
+	Directory   string        `json:"directory"`
 	Previous    string        `json:"previous"`
 	Digest      string        `json:"digest"`
 	Content     []byte        `json:"content"`

@@ -18,6 +18,39 @@ func unauthOnMissing(err error) {
 	}
 	Must(err)
 }
+func refreshCookieSecure(r *http.Request) bool {
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "http") {
+		return false
+	}
+	return r.TLS != nil
+}
+func refreshCookieName(r *http.Request) string {
+	if refreshCookieSecure(r) {
+		return "__Secure-renew"
+	}
+	return "aiops-renew"
+}
+func readRefresh(r *http.Request) (string, bool) {
+	for _, name := range []string{refreshCookieName(r), "__Secure-renew", "aiops-renew"} {
+		if cookie, err := r.Cookie(name); err == nil && cookie.Value != "" {
+			return cookie.Value, true
+		}
+	}
+	return "", false
+}
+func writeRefresh(c *C, value string, days int) {
+	http.SetCookie(c.W, &http.Cookie{Name: refreshCookieName(c.R), Value: value, Path: "/api/v1/auth", HttpOnly: true,
+		Secure: refreshCookieSecure(c.R), SameSite: http.SameSiteStrictMode, MaxAge: days * 86400})
+}
+func clearRefresh(c *C) {
+	for _, name := range []string{"__Secure-renew", "aiops-renew"} {
+		http.SetCookie(c.W, &http.Cookie{Name: name, Value: "", Path: "/api/v1/auth", HttpOnly: true,
+			Secure: name == "__Secure-renew", SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	}
+}
+func passwordChangeAllowed(action string) bool {
+	return action == "user.profile" || action == "user.password" || action == "auth.logout"
+}
 func (s *Server) password(p string) string {
 	Require(utf8.RuneCountInString(p) >= s.config.Current().PasswordLength && len(p) <= 72 && strings.TrimSpace(p) == p, "密码至少 12 个字符，最多 72 字节，首尾不能有空格")
 	b, err := bcrypt.GenerateFromPassword([]byte(p), 12)
@@ -37,10 +70,11 @@ func issue(c *C) M {
 		c.Exec(`UPDATE sessions SET access_hash=$1,refresh_hash=$2,access_until=$3,refresh_until=$4 WHERE id=$5`,
 			Hash(access), Hash(refresh), until, Now().AddDate(0, 0, days), c.Session)
 	}
-	http.SetCookie(c.W, &http.Cookie{Name: "__Secure-renew", Value: refresh, Path: "/api/v1/auth", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: days * 86400})
+	writeRefresh(c, refresh, days)
 	c.Resource = c.Session
 	audit(c, "allowed")
-	return M{"access_token": access, "expires_at": until, "user_id": c.Subject, "session_id": c.Session}
+	return M{"access_token": access, "expires_at": until, "user_id": c.Subject, "session_id": c.Session,
+		"must_change_password": c.Exists("SELECT 1 FROM users WHERE id=$1 AND must_change_password", c.Subject)}
 }
 
 func (s *Server) identityRoutes() {
@@ -48,8 +82,8 @@ func (s *Server) identityRoutes() {
 		opts := c.One(`SELECT false oidc,body->>'title' title,body->>'login_background' login_background,body->>'favicon' favicon,
    body->>'copyright' copyright,body->'maintenance' maintenance,body->>'maintenance_message' maintenance_message,
    name company,logo FROM platform_settings,company ORDER BY platform_settings.version DESC LIMIT 1`)
-		cookie, err := c.R.Cookie("__Secure-renew")
-		opts["renewable"] = err == nil && c.Exists("SELECT 1 FROM sessions WHERE refresh_hash=$1 AND revoked_at IS NULL AND refresh_until>now()", Hash(cookie.Value))
+		cookie, ok := readRefresh(c.R)
+		opts["renewable"] = ok && c.Exists("SELECT 1 FROM sessions WHERE refresh_hash=$1 AND revoked_at IS NULL AND refresh_until>now()", Hash(cookie))
 		return opts
 	})
 	s.api("POST", "auth/login", public, "auth.login", func(c *C) any {
@@ -86,24 +120,25 @@ func (s *Server) identityRoutes() {
 		return value
 	})
 	s.api("POST", "auth/refresh", public, "auth.refresh", func(c *C) any {
-		cookie, err := c.R.Cookie("__Secure-renew")
-		if err != nil {
+		cookie, ok := readRefresh(c.R)
+		if !ok {
 			Fail(401, "expired", "请重新登录")
 		}
 		return c.TX(func() any {
 			unauthOnMissing(c.Row(`SELECT s.id,s.user_id,u.admin FROM sessions s JOIN users u ON u.id=s.user_id
-   WHERE refresh_hash=$1 AND revoked_at IS NULL AND refresh_until>now() AND u.enabled FOR UPDATE OF s`, Hash(cookie.Value)).Scan(&c.Session, &c.Subject, &c.Admin))
+   WHERE refresh_hash=$1 AND revoked_at IS NULL AND refresh_until>now() AND u.enabled FOR UPDATE OF s`, Hash(cookie)).Scan(&c.Session, &c.Subject, &c.Admin))
 			checkMaintenance(c)
 			return issue(c)
 		})
 	})
 	s.api("POST", "auth/logout", loginRequired, "auth.logout", func(c *C) any {
 		c.Exec("UPDATE sessions SET revoked_at=now() WHERE id=$1", c.Session)
-		http.SetCookie(c.W, &http.Cookie{Name: "__Secure-renew", Value: "", Path: "/api/v1/auth", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+		clearRefresh(c)
 		return nil
 	})
 	s.api("GET", "me", loginRequired, "user.profile", func(c *C) any {
 		m := c.One("SELECT id,username,display_name,admin,contact,prefs FROM users WHERE id=$1", c.Subject)
+		m["must_change_password"] = c.Exists("SELECT 1 FROM users WHERE id=$1 AND must_change_password", c.Subject)
 		// Administrative setup links are separate from authorized business navigation.
 		if c.Admin {
 			m["admin_modules"] = c.Rows(`SELECT id,manifest->>'label' AS label,enabled FROM available_modules
@@ -131,7 +166,7 @@ func (s *Server) identityRoutes() {
 		Must(c.Row("SELECT password_hash FROM users WHERE id=$1 FOR UPDATE", c.Subject).Scan(&hash))
 		Permit(bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Current)) == nil)
 		Check(in.Current != in.Password, "新密码不能和原密码相同")
-		c.Exec("UPDATE users SET password_hash=$1 WHERE id=$2", s.password(in.Password), c.Subject)
+		c.Exec("UPDATE users SET password_hash=$1, must_change_password=false WHERE id=$2", s.password(in.Password), c.Subject)
 		c.Exec("UPDATE sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL", c.Subject)
 		return nil
 	})

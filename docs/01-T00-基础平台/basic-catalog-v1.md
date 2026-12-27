@@ -1,5 +1,7 @@
 # T00 模块目录与正式授权契约 v1
 
+> **V1.1 回填口径（2026-12-23）**：按[用户决策覆盖记录 V1.1](../00-总体架构与公共契约/user-decisions-v1.1.md)执行——默认 Web 端口 HTTP 直出、不强制 443/SSL；内部 mTLS 为可选生产加固（开发默认 HTTP + 服务 Token/身份头）；出站首期默认允许；执行池首期同机逻辑隔离；Langfuse 不设额外限制；T07 底座为 WeKnora。本文与上述冲突的旧表述以本口径及覆盖记录为准。
+
 ## 目录版本
 
 Platform 使用 PostgreSQL `module_catalog` 保存完整模块快照，`active_module_catalog` 提供当前版本，`active_permission` 提供基础权限和当前清单权限。部署管理员在发布包中运行：

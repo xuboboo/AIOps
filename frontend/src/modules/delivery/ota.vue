@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import {ref,computed,onMounted} from 'vue'
 import {Plus,Copy,RefreshCw,ChevronRight,BookOpen} from '@lucide/vue'
-import {Modal,Empty,PageHeader,all,auth,post,put,root,safe,sync,short,stamp,can,copy,status,createGroups,type Row} from './components/ui'
+import {Modal,Empty,PageHeader,all,auth,post,put,root,safe,sync,short,stamp,can,copy,status,createGroups,api,remove,type Row} from './components/ui'
 import VersionForm from './components/VersionForm.vue'
-const projects=ref<Row[]>([]),devices=ref<Row[]>([]),list=ref<Row[]>([])
+const projects=ref<Row[]>([]),devices=ref<Row[]>([]),list=ref<Row[]>([]),codeProjects=ref<Row[]>([]),tokens=ref<Row[]>([]),issued=ref<Row>()
 const id=ref(''),dialog=ref(''),tab=ref('packages'),q=ref(''),busy=ref(false),error=ref(false),form=ref<Row>({})
 const project=computed(()=>projects.value.find(p=>p.id===id.value))
 const address=computed(()=>location.origin+project.value?.data.path)
+const automation=computed(()=>location.origin+(project.value?.data.automation_path||'/hooks/delivery/ota-project/packages?project='+id.value))
 const families:Row={firmware:'设备固件',private:'私有化实例',desktop:'桌面客户端',mobile:'移动客户端'}
 const tabs:Row={packages:'分发版本',terminals:'客户与终端',reports:'更新台账',access:'接口管理',activity:'访问记录'}
 const next:Row={draft:'verifying',verifying:'frozen',frozen:'published',published:'stopped'}
 const labels:Row={draft:'提交验证',verifying:'冻结清单',frozen:'发布版本',published:'停止分发'}
-const titles:Row={create:'创建 OTA 项目',edit:'项目设置',terminal:'登记客户与终端',timeout:'终端超时告警',version:'核对冻结清单',toggle:'变更终端状态'}
+const titles:Row={create:'创建 OTA 项目',edit:'项目设置',terminal:'登记客户与终端',timeout:'终端超时告警',version:'核对冻结清单',toggle:'变更终端状态',token:'创建项目接口令牌'}
 const permit=(op:string)=>can('delivery.ota.'+op,id.value)
 const groups=computed(()=>createGroups('delivery.ota.create'))
 const endpoint=()=>root+'ota/'+id.value
@@ -22,13 +23,17 @@ async function select(n:string){
  tab.value=n;q.value='';list.value=[]
  if(!id.value)return
  error.value=!await safe(async()=>{
-  const entries=n==='access'?[]:await all(endpoint()+'/'+n)
+  let entries:Row[]=[]
+  if(n==='access'){
+   tokens.value=permit('manage')?((await api<Row>(endpoint()+'/tokens')).items||[]):[]
+  }else entries=await all(endpoint()+'/'+n)
   if(gen===rev)list.value=entries
  })
 }
 async function load(){
  const ok=await safe(async()=>{
-  projects.value=await all(root+'ota')
+  const [otaProjects,codeProjectList]=await Promise.all([all(root+'ota'),all(root+'projects')])
+  projects.value=otaProjects;codeProjects.value=codeProjectList
   if(!project.value)id.value=projects.value[0]?.id||''
   await select(tab.value)
  })
@@ -36,10 +41,10 @@ async function load(){
 }
 function open(key:string,v?:Row){
  const p=project.value
- form.value=key==='create'?{environment:'测试',group_id:groups.value[0]?.id}:
+ form.value=key==='create'?{environment:'测试',group_id:groups.value[0]?.id,artifact_project_id:''}:
  key==='edit'?{revision:p?.revision,name:p?.name,enabled:p?.state==='active'}:
  key==='timeout'?{threshold_seconds:p?.data.timeout.threshold_seconds,rule_id:p?.data.timeout.rule_id||''}:
- key==='terminal'?{family:'firmware',current:'0.0.0'}:v||{}
+ key==='terminal'?{family:'firmware',current:'0.0.0'}:key==='token'?{name:'',days:30}:v||{}
  dialog.value=key
 }
 function draft(){
@@ -47,6 +52,7 @@ function draft(){
 }
 async function save(){
  busy.value=true
+ let issuedRow:Row|undefined
  await safe(async()=>{
   const f=form.value,path=endpoint()
   switch(dialog.value){
@@ -55,13 +61,21 @@ async function save(){
    case 'terminal':await post(path+'/terminals',f);break
    case 'toggle':await put(root+'terminals/'+f.id,{revision:f.revision,enabled:f.state!=='active'});break
    case 'timeout':await put(path+'/timeout',f);break
-   case 'version':await post(path+'/packages/'+f.id,{state:next[f.state],digest:f.digest});break
-  }
-  dialog.value='';await sync();await load()
+    case 'version':await post(path+'/packages/'+f.id,{state:next[f.state],digest:f.digest});break
+    case 'token':issuedRow=await post(path+'/tokens',{name:f.name,days:f.days});break
+   }
+  dialog.value='';if(issuedRow)issued.value=issuedRow;await sync();await load()
  },'已保存')
  busy.value=false
 }
-const sample=computed(()=>JSON.stringify({operation:'check',terminal_id:'<终端资源 ID>',customer:'demo',family:'firmware',platform:'linux',arch:'arm64',current:'1.0.0'},null,2))
+async function revokeToken(v:Row){
+ if(!confirm('吊销后使用此令牌的自动化会立即失败，确认继续？'))return
+ busy.value=true
+ await safe(async()=>{await remove(endpoint()+'/tokens/'+v.id);await select('access')},'令牌已吊销')
+ busy.value=false
+}
+const sample=computed(()=>JSON.stringify({operation:'check',terminal_id:'<终端资源 ID>',customer:'<客户标识>',family:'firmware',platform:'linux',arch:'arm64',current:'1.0.0'},null,2))
+const automationSample=computed(()=>JSON.stringify({version:'1.0.0',notes:'自动化构建生成',family:'firmware',platform:'linux',arch:'amd64',customers:['<客户编号>'],percent:100,mandatory:false,items:[{artifact_id:'<制品 ID>',component:'agent',version:'1.0.0'}]},null,2))
 onMounted(load)
 </script>
 <template>
@@ -90,6 +104,23 @@ onMounted(load)
  <tbody><tr v-for="(fields,op) in {check:'family, platform, arch, current',manifest:'task_id',authorize:'task_id, artifact_id',download:'task_id, artifact_id, ticket',report:'task_id, result, actual, step, code'}"><td>{{op}}</td><td>{{fields}}</td><td>delivery.terminal.{{op==='authorize'?'download':op}}</td></tr></tbody></table></div>
  <h3 class="row"><BookOpen/>检查更新示例</h3><pre>{{sample}}</pre>
  <p class="muted">所有请求均须包含 operation、terminal_id 与 customer。下载凭证有效期 90 秒，只能使用一次。上报前核对 SHA-256，失败时停止安装并报告错误码。</p>
+ <hr>
+ <div class="block-head"><h3>自动化项目接口</h3><button @click="copy(automation)"><Copy/>复制版本接口地址</button></div>
+ <code>{{automation}}</code>
+ <p>使用项目接口令牌访问，请求头为 <code>Authorization: Bearer &lt;token&gt;</code>，URL 必须带当前项目参数。令牌只作用于当前 OTA 项目和创建项目时绑定的代码项目。</p>
+ <div class="table-wrap"><table><thead><tr><th>方法与路径</th><th>用途</th></tr></thead><tbody>
+  <tr><td><code>GET /hooks/delivery/ota-project/packages?project={{id}}</code></td><td>查询版本与清单摘要</td></tr>
+  <tr><td><code>POST /hooks/delivery/ota-project/packages?project={{id}}</code></td><td>使用已归档制品创建草稿版本</td></tr>
+  <tr><td><code>POST /hooks/delivery/ota-project/transition?project={{id}}</code></td><td>按 package_id、digest、state 推进验证/冻结/发布/停止</td></tr>
+  <tr><td><code>GET /hooks/delivery/ota-project/reports?project={{id}}</code></td><td>读取更新结果台账</td></tr>
+ </tbody></table></div>
+ <details><summary>创建版本体示例</summary><pre>{{automationSample}}</pre></details>
+ <div class="block-head"><h3>项目接口令牌</h3><button v-if="permit('manage')" @click="open('token')"><Plus/>新建令牌</button></div>
+ <div v-if="tokens.length" class="table-wrap"><table><thead><tr><th>名称</th><th>创建人</th><th>过期</th><th>最近使用</th><th>状态</th><th>操作</th></tr></thead>
+  <tbody><tr v-for="t in tokens" :key="t.id"><td>{{t.name}}</td><td>{{short(t.created_by)}}</td><td>{{stamp(t.expires_at)}}</td><td>{{stamp(t.last_used_at)}}</td>
+   <td><span class="tag" :class="{ok:!t.revoked_at}">{{t.revoked_at?'已吊销':'有效'}}</span></td>
+   <td><button v-if="!t.revoked_at&&permit('manage')" class="link" @click="revokeToken(t)">吊销</button></td></tr></tbody></table></div>
+ <p v-else class="muted">尚未创建项目接口令牌。</p>
  </div>
  <template v-else>
  <div class="toolbar"><input v-model.trim="q" placeholder="客户、终端、版本或状态"></div>
@@ -114,8 +145,10 @@ onMounted(load)
 <div class="stack">
  <template v-if="dialog==='create'||dialog==='edit'">
   <label>项目名称<input required v-model.trim="form.name" maxlength="96"></label>
-  <template v-if="dialog==='create'"><label>所属组<select v-model="form.group_id" required><option v-for="g in groups" :value="g.id">{{g.name}}</option></select></label>
-  <label>目标环境<select v-model="form.environment"><option>测试</option><option>生产</option></select></label></template>
+  <template v-if="dialog==='create'"><label>所属组<select v-model="form.group_id" required @change="form.artifact_project_id=''"><option v-for="g in groups" :value="g.id">{{g.name}}</option></select></label>
+  <label>目标环境<select v-model="form.environment"><option>测试</option><option>生产</option></select></label>
+  <label>制品来源项目（可选）<select v-model="form.artifact_project_id"><option value="">暂不绑定</option><option v-for="p in codeProjects.filter(p=>p.group_id===form.group_id)" :value="p.id">{{p.name}}</option></select></label>
+  <p class="notice">绑定代码项目后，项目接口令牌只能使用该项目的制品创建 OTA 版本；未绑定时只能由页面内操作创建版本。</p></template>
   <label v-else class="inline"><input type="checkbox" v-model="form.enabled">启用项目接口</label>
  </template>
  <template v-if="dialog==='terminal'">
@@ -134,9 +167,23 @@ onMounted(load)
  <b>{{form.version}} · {{status[form.state]}}</b><p>{{form.manifest.notes}}</p><p>{{form.manifest.platform}} / {{form.manifest.arch}} · {{form.manifest.mandatory?'强制':'可选'}} · {{form.manifest.percent}}%</p>
  <p>客户 {{form.manifest.customers.join('、')}} · 前置版本 {{form.manifest.requires||'不限'}}</p>
  <div class="card pad" v-for="p in form.manifest.items"><b>{{p.component}} · {{p.version}}</b><p>{{p.name}} · {{p.bytes}} B</p><code>{{p.sha256}}</code></div>
- <p>清单 SHA-256</p><code>{{form.digest}}</code><p v-if="form.state==='published'" class="notice">停止后不再允许下载，已安装终端不会自动回退。</p>
- </template>
+  <p>清单 SHA-256</p><code>{{form.digest}}</code><p v-if="form.state==='published'" class="notice">停止后不再允许下载，已安装终端不会自动回退。</p>
+  </template>
+  <template v-if="dialog==='token'">
+   <label>令牌名称<input required v-model.trim="form.name" maxlength="80" placeholder="ci-nightly"></label>
+   <label>有效期（天）<input required type="number" v-model.number="form.days" min="1" max="365"></label>
+   <p class="notice">令牌明文只在创建后显示一次；创建时使用当前登录身份，之后可以吊销，自动构建应使用专用令牌。</p>
+  </template>
 </div>
+</Modal>
+<Modal v-if="issued" title="项目接口令牌已生成" readonly wide @close="issued=undefined">
+ <div class="stack">
+  <p class=warning>请立即复制并妥善保存，本页关闭后无法再次查看明文。</p>
+  <label>令牌名称<input :value="issued.name" readonly></label>
+  <label>Bearer 令牌<textarea :value="issued.token" readonly rows="2"></textarea></label>
+  <button type="button" @click="copy(issued.token)"><Copy/>复制令牌</button>
+  <p class="muted">接口地址：{{automation}}</p>
+ </div>
 </Modal>
 </template>
 <style scoped>pre,code{white-space:pre-wrap;overflow-wrap:anywhere}pre{padding:16px;border-radius:10px;background:#142534;color:#d3e9ec}</style>

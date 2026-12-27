@@ -74,7 +74,12 @@ func Serve(ctx context.Context, address string, handler http.Handler, tlsConfig 
 		_ = s.Shutdown(shutdown)
 	}()
 	log.Printf("listening %s", address)
-	err := s.ListenAndServeTLS("", "")
+	var err error
+	if tlsConfig == nil {
+		err = s.ListenAndServe()
+	} else {
+		err = s.ListenAndServeTLS("", "")
+	}
 	if !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

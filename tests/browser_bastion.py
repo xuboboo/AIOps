@@ -14,7 +14,7 @@ def exercise(case,page):
     case.u=Client(name,pwd)
     case.approve()
     login(page,name,pwd)
-    page.goto(BASE+'/bastion/requests',wait_until='domcontentloaded')
+    page.goto(BASE+'/asset/bastion?tab=requests',wait_until='domcontentloaded')
     button=page.get_by_role('button',name='建立会话')
     button.wait_for()
     snap(page,'access-request')
@@ -32,7 +32,7 @@ def exercise(case,page):
     assert case.host.received()==['inspect-health']
     snap(page,'web-ssh')
     pane.get_by_role('button',name='退出',exact=True).click()
-    page.goto(BASE+'/bastion/audit',wait_until='domcontentloaded')
+    page.goto(BASE+'/asset/bastion?tab=audit',wait_until='domcontentloaded')
     play=page.get_by_role('button',name='回放',exact=True)
     for _ in range(8):
         if play.is_visible():

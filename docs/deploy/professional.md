@@ -1,4 +1,4 @@
-# 专业监控、受控巡检和本地推理
+# 专业监控、受控巡检与模型接入
 
 ## T02-12、T02-14、T09-14 专业监控
 
@@ -10,11 +10,11 @@
 4. 从可观测性 → 监控管理登记实例，进入基础设施绑定已授权资产。对监控对象授予读取权限。使用以下标识配置采集。撤销目标读取后应无法再查询。
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/monitor_target.py signoz --deployment-port 443 --name ops-signoz --host signoz.example.org --ca ca.pem --credential <凭据UUID>
-.\.venv\Scripts\python.exe scripts/monitor_target.py langfuse --deployment-port 443 --name ops-langfuse --host langfuse.example.org --ca ca.pem --credential <凭据UUID> --public-key <项目公钥>
+.\.venv\Scripts\python.exe scripts/monitor_target.py signoz --deployment-port 10000 --name ops-signoz --host signoz.example.org --ca ca.pem --credential <凭据UUID>
+.\.venv\Scripts\python.exe scripts/monitor_target.py langfuse --deployment-port 10000 --name ops-langfuse --host langfuse.example.org --ca ca.pem --credential <凭据UUID> --public-key <项目公钥>
 ```
 
-命令行以部署目录中的初始管理员账号调用同一接口。重名目标会被拒绝。同一后端的服务证书只能被一个监控实例认领。
+命令行以部署目录中的管理员账号调用同一接口：`--deployment-port` 填网关宿主端口（V1.1 默认 HTTP `10000`；旧 HTTPS 实例填实际端口），脚本自动按部署选择 HTTP/HTTPS。管理员须先在浏览器完成首次改密；命令行工具读取 `.local/<项目名>/secrets/install/admin-password` 初值文件，改密不会回写该文件，执行前请确保其中是当前有效密码或改用浏览器界面。重名目标会被拒绝。同一后端的服务证书只能被一个监控实例认领。
 
 SigNoz 目标需提供 `/api/v1/health` 和 [v5 查询接口](https://signoz.io/docs/metrics-management/query-range-api/)。采集侧为信号设置 `aiops_target_id` 和 `aiops_monitor_id` 两个属性，填写完整资产和监控 ID。指标名称与 `backend/internal/observability/write.go` 对应。趋势页的日志量及链路跨度数量按时间桶统计，不返回原始记录。混合标签和越权数据将被拒绝。采样桶最小 60 秒。
 
@@ -30,17 +30,15 @@ Langfuse 目标需提供 `/api/public/health` 和 [Metrics API](https://langfuse
 
 已确认失败或部分失败的作业可由申请人重新预检和申请。操作会新建作业，权限、版本和目标再次核验，需重新审批。未知状态禁止直接重试。未开放用户上传任意 YAML、远程软件安装和配置写入。
 
-## T06、T07 本机模型
+## T06、T07 本机模型接入
 
-仅用于本机隔离演示。先按[快速上手](quickstart.md)启动演示项目，再执行下面的命令。
+仓库**不随生产部署分发模型权重，也不提供任何演示推理容器或演示账号**。生产环境请按组织制度在独立受控主机/网络中部署贵方的本机推理服务，再按[模型接入](../models.md)登记到平台：
 
-```powershell
-.\.venv\Scripts\python.exe scripts/local_inference.py
-```
+1. 在「连接管理 → 连接目标」登记本机模型地址（只接受 `aiops-inference:8000`、`host.docker.internal:8000/11434` 作为受信本机入口），配置平台托管的凭据并测试连接。
+2. 建立模型连接、登记模型版本，并在「引用管理」授权给业务组。
+3. 有「AI 设置」权限的管理员在「智能运维 → AI 设置」选择该模型、设定解读额度；组内成员在分析记录中核对代号化事实清单后再发起解读。
 
-首次下载 [Qwen2.5 0.5B Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) 并校验 SHA-256。脚本使用固定摘要的 llama.cpp 容器，通过独立内部网络 `10.238.177.0/28` 与演示平台通信，不发布主机端口。若该网段冲突应先分配独立网段。升级重建平台容器后重新运行命令。已有默认模型时不会切换默认选项。
-
-打开[连接管理](https://localhost:18443/connections)测试「本地 Qwen 0.5B」。在知识库搜索 CPU 后展开「依据搜索结果提问」，或在智能运维记录点击复查，展开「模型辅助解读」。这两处使用管理员自己的推理配置。业务组要让自己的成员请求解读，按[模型配置](../models.md)把本机模型登记为连接后，在「AI 设置」选择它；记录页随之显示「本机模型辅助解读」，发送的是代号化的事实清单。核对发送内容再确认。小模型用于验证调用链和界面，不保证诊断正确性。可执行 `docker stop aiops-demo-qwen` 释放内存并验证离线回退。其他接入方式见[模型配置](../models.md)。
+业务资料仅可发送给上述受信本机模型；外部模型当前只支持配置保存与固定短句测试，**V1.1 允许按配置外发之前必须先完成 T06-D 与 T09-11 的安全验收**。模型不可用时应保留本地规则结论；不要把不可信模型当作生产数据出口。
 
 ## 本机验收记录
 
@@ -48,7 +46,7 @@ Langfuse 目标需提供 `/api/public/health` 和 [Metrics API](https://langfuse
 |---|---|---|
 | T02、T09-14 | 在 aiops-check 通过独立 HTTPS 测试服务分别检查 SigNoz v5 与 Langfuse Metrics v1、v2，回收资产权限后各查询返回 404 | 仅协议、范围与权限测试 |
 | T03-19 | 从模板审核到作业审批、执行、回传成功，测试 SSH 目标按序接收健康与磁盘检查。执行器镜像独立测试验证失败不自动重试、新调用和取消 | 受控只读步骤 |
-| T06、T07 | 演示环境浏览器实际点击知识问答和运维报告推理，两个界面均显示本机模型回答 | 验证调用链，未对正确率评分 |
+| T06、T07 | 一次性验收环境使用测试模型与记录代理，核对知识问答和运维报告解读的发送内容、引用校验与降级 | 仅验证调用链与安全边界，未对正确率评分 |
 | 回归 | 原集成套件加 Runner 共 42 项通过，专业监控测试 1 项单独通过。浏览器检查 37 个业务页面，376 次 API 响应未发现错误 | 未对所有规划条目逐项进行生产验收 |
 
 代码检查覆盖 Go 测试、go vet、前端类型和构建、npm audit、变更脚本的 Ruff 检查。部署默认不开放公网出站。外发仍需另行落实 T06-D 的字段白名单和策略验收。不要对敏感数据启用外部推理。

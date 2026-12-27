@@ -31,10 +31,10 @@ def fingerprint(pub):
 
 
 class LabHost:
-    def __init__(self,test,a,user,group,*,module='automation',delay=0,bad_key=False,files=False):
-        username,network={'automation':('reporter','runner-ops'),'bastion':('exchange' if files else 'viewer','session'),'delivery':('publisher','runner-release')}[module]
+    def __init__(self,test,a,user,group,*,module='automation',delay=0,bad_key=False,files=False,interactive=False):
+        username,network={'automation':('reporter','runner-ops'),'bastion':('operator' if interactive else ('exchange' if files else 'viewer'),'session'),'delivery':('publisher','runner-release')}[module]
         tag=uid()
-        if DEPLOY.name not in ('aiops-check','aiops-demo'):
+        if DEPLOY.name != 'aiops-check':
             raise RuntimeError('Isolated SSH targets only')
         self.name=DEPLOY.name+'-sshd-'+tag[:8]
         path=DEPLOY.where/'secrets'/'test-hosts'/tag
@@ -49,13 +49,17 @@ class LabHost:
         private(path/(username+'.principal'),principal+'\n')
         private(path/'delay',str(delay))
         run('docker','run','-d',*fixture_options(),'--name',self.name,'--network',DEPLOY.name+'_'+network,
-            '--read-only','--pids-limit','40','--memory','64m','--security-opt','no-new-privileges',
-            '-v',str(path)+':/lab:ro','--tmpfs','/run:rw,nosuid,noexec,nodev,size=1m',
+             '--read-only','--pids-limit','40','--memory','64m','--security-opt','no-new-privileges',
+             '-v',str(path)+':/lab:ro','--tmpfs','/run:rw,nosuid,noexec,nodev,size=1m',
+             '--tmpfs','/tmp:rw,nosuid,nodev,size=8m,mode=1777',
             '--tmpfs','/srv/exchange/files:rw,nosuid,noexec,nodev,size=1m',
             '--tmpfs','/srv/publish/artifacts:rw,nosuid,noexec,nodev,size=24m',IMAGE,quiet=True)
         test.addCleanup(self.close)
         self.ip=run('docker','inspect','-f','{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',self.name,quiet=True)
         self.record=server(group,self.name,self.ip)
+        if interactive:
+            # Interactive bastion is explicitly no longer test-environment only.
+            self.record.update(test=False,environment='生产')
         self.record.update(port=2222,network=tag)
         self.server=user.post(AS+'servers',self.record)['id']
         c=a.post('credentials',dict(name=self.name,group=group,kind='ssh',secret=ca.decode(),days=1))

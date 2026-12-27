@@ -27,7 +27,7 @@ func render(i, e M, rule Record) M {
 	i["state"] = state(e)
 	i["episode"] = e
 	i["name"] = rule.Name
-	for _, k := range []string{"threshold", "metric", "operator", "unit", "business_id", "duration_seconds"} {
+	for _, k := range []string{"threshold", "metric", "operator", "unit", "business_id", "duration_seconds", "recurrence_window_seconds"} {
 		i[k] = rule.Data[k]
 	}
 	return i

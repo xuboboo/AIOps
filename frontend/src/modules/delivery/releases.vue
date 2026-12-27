@@ -77,7 +77,7 @@ onUnmounted(close)
  <label>交付动作<select v-model="form.action" :disabled="!!form.build_id" @change="form.artifact_id='';form.application_id=form.environment_id=''"><option value="publish">发布制品</option><option value="rollback">回滚到前一版本</option></select></label>
  <label>应用<select v-model="form.application_id" required @change="form.environment_id='';if(!form.build_id)form.artifact_id=''">
   <option v-for="a in apps.filter(a=>can('delivery.application.'+form.action,a.id)&&(!form.build_id||a.data.project_id===file?.project_id))" :value="a.id">{{a.name}}</option></select></label>
- <label>测试环境<select v-model="form.environment_id" required><option v-for="e in envs.filter(e=>e.data.application_id===app?.id&&can('delivery.environment.'+form.action,e.id))" :value="e.id">{{e.name}} · {{e.data.region}}</option></select></label>
+ <label>部署环境<select v-model="form.environment_id" required><option v-for="e in envs.filter(e=>e.data.application_id===app?.id&&can('delivery.environment.'+form.action,e.id))" :value="e.id">{{e.name}} · {{e.data.region}} · {{e.data.directory||'/artifacts'}}</option></select></label>
  <label v-if="form.action==='publish'">归档制品<select v-model="form.artifact_id" required :disabled="!!form.build_id"><option v-for="f in files.filter(f=>f.project_id===app?.data.project_id)" :value="f.id">{{f.name}} · {{short(f.digest)}}</option></select></label>
  <code v-if="file">{{file.digest}}</code>
  <label>申请理由<input required v-model.trim="form.justification" maxlength="240"></label>
@@ -103,7 +103,7 @@ onUnmounted(close)
  <strong v-if="rec.proof.readback">远端文件与版本指针回读一致</strong>
  <p v-if="rec.reason" class="warning">执行结果 · {{rec.reason}}</p>
  </div>
- <p>区域 {{rec.region}} · 目标 {{short(rec.server_id)}} · 账号 {{short(rec.account_id)}} · 执行节点 {{short(rec.node_id)}}</p>
+ <p>区域 {{rec.region}} · 目标 {{short(rec.server_id)}} · 账号 {{short(rec.account_id)}} · 目录 {{rec.directory||'/artifacts'}} · 执行节点 {{short(rec.node_id)}}</p>
  <small>申请人 {{short(rec.actor)}} · 审批人 {{short(rec.reviewer)}} · {{rec.decision||'尚无审批意见'}}</small>
  <p v-if="rec.cancel_reason">取消原因 · {{rec.cancel_reason}}</p>
  <div v-for="e in rec.events" class="row"><small>{{stamp(e.at)}}</small><span>{{e.stage}}</span><span class="spacer"/><span class="tag">{{status[e.state]||e.state}}</span></div>

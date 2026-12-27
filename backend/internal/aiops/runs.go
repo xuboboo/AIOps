@@ -79,7 +79,7 @@ func analyze(r *Request) any {
 	defer stop()
 	ctx, root := begin(ctx, "investigation")
 	defer root.finish(r, rev)
-	run := investigation{r: r, ctx: ctx, policy: cfg, rev: rev, start: v.Cutoff.Add(-time.Duration(v.Minutes) * time.Minute), end: v.Cutoff, aliases: map[string]string{}, checks: []check{}, facts: []analysis.Evidence{}, missing: []string{}}
+	run := investigation{r: r, ctx: ctx, policy: cfg, rev: rev, start: v.Cutoff.Add(-time.Duration(v.Minutes) * time.Minute), end: v.Cutoff, aliases: map[string]string{}, checks: []check{}, facts: []analysis.Evidence{}, missing: []string{}, recordSpans: true}
 	run.scope = run.plan(v)
 	if v.Conversation == "" {
 		v.Conversation = NewID()
@@ -216,6 +216,7 @@ func Configure(s *Server) {
 	s.API("POST", "resolve", "investigation.resolve", resolve)
 	s.API("POST", "runs", "investigation.start", analyze)
 	s.API("GET", "runs", "investigation.list", list)
+	s.API("GET", "remediation-advice", "remediation.advice", advice)
 	s.API("GET", "runs/{id}", "investigation.read", detail)
 	s.API("POST", "runs/{id}/interpret", "investigation.interpret", interpret)
 	s.API("PUT", "runs/{id}/feedback", "investigation.feedback", feedback)

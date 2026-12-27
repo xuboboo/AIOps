@@ -1,0 +1,1020 @@
+# AIOps production compose -- the single deployment entry point.
+# Defaults are BOM-locked in deploy/bom.lock.json; see docs/deploy/COMPOSE.md
+# for environment overrides, first install, upgrade and backup notes.
+name: aiops
+
+x-build-args: &build-args
+  GO_IMAGE: "${GO_IMAGE:-docker.m.daocloud.io/library/golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e}"
+  GO_RUNNER_IMAGE: "${GO_RUNNER_IMAGE:-docker.m.daocloud.io/library/golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0}"
+  NODE_IMAGE: "${NODE_IMAGE:-docker.m.daocloud.io/library/node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202}"
+  PYTHON_IMAGE: "${PYTHON_IMAGE:-docker.m.daocloud.io/library/python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2}"
+  GOPROXY_ARG: "${GOPROXY_ARG:-https://goproxy.cn,direct}"
+  NPM_REGISTRY: "${NPM_REGISTRY:-https://registry.npmmirror.com}"
+  PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.org/simple}"
+services:
+  init-secrets:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/init:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: init
+      args: *build-args
+    command: ["secrets"]
+    restart: 'no'
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    read_only: true
+    mem_limit: 256m
+    pids_limit: 64
+    environment:
+      AIOPS_INIT_SECRETS_DIR: /secrets
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}:/secrets
+    network_mode: none
+  init-db:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/init:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: init
+      args: *build-args
+    command: ["database"]
+    restart: 'no'
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    cap_add:
+    - DAC_OVERRIDE
+    read_only: true
+    mem_limit: 256m
+    pids_limit: 64
+    environment:
+      AIOPS_INIT_SECRETS_DIR: /secrets
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}:/secrets:ro
+    - pgsocket:/var/run/postgresql
+    networks:
+    - data
+    depends_on:
+      init-secrets:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+  postgres:
+    image: ${POSTGRES_IMAGE:-docker.m.daocloud.io/library/postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57}
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: 420m
+    cpus: 1.0
+    pids_limit: 160
+    environment:
+      POSTGRES_PASSWORD_FILE: /bootstrap/password
+    entrypoint:
+    - /bin/sh
+    - -ec
+    - |-
+      cp /bootstrap/tls.key /var/lib/postgresql/server.key
+      chown postgres:postgres /var/lib/postgresql/server.key
+      chmod 600 /var/lib/postgresql/server.key
+      # Only socket-local administrative access and encrypted app connections.
+      cat > /var/lib/postgresql/hba.conf <<'RULES'
+      local   all      postgres       trust
+      host    all      postgres  all  reject
+      hostssl postgres all       all  scram-sha-256
+      host    all      all       all  reject
+      RULES
+      chown postgres:postgres /var/lib/postgresql/hba.conf
+      chmod 600 /var/lib/postgresql/hba.conf
+      export POSTGRES_PASSWORD_FILE=/bootstrap/password
+      exec /usr/local/bin/docker-entrypoint.sh postgres -c hba_file=/var/lib/postgresql/hba.conf -c ssl=on -c ssl_cert_file=/bootstrap/tls.crt -c ssl_key_file=/var/lib/postgresql/server.key -c ssl_min_protocol_version=TLSv1.2 -c log_min_error_statement=panic -c log_parameter_max_length_on_error=0 -c max_connections=160
+    volumes:
+    - database:/var/lib/postgresql/data
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/postgres:/bootstrap:ro
+    - pgsocket:/var/run/postgresql
+    networks:
+    - data
+    depends_on:
+      init-secrets:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - pg_isready
+      - -h
+      - /var/run/postgresql
+      - -U
+      - postgres
+      - -d
+      - postgres
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:-docker.m.daocloud.io/library/rabbitmq:4.1@sha256:4d1a709828e2413d603f83c188bc2ee50bac49ff7ad4a42a1abd192d67528d0a}
+    hostname: rabbitmq
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: 550m
+    pids_limit: 520
+    environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: +S 2:2 +sbwt none +sbwtdcpu none +sbwtdio none
+    volumes:
+    - messages:/var/lib/rabbitmq
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/rabbitmq:/run/secrets:ro
+    # Directory mount, never an individual missing file: on a genuinely fresh
+    # install Compose creates containers (and missing bind paths) before
+    # init-secrets runs, so a file bind to an absent path becomes a directory.
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/rabbitmq:/etc/rabbitmq:ro
+    networks:
+    - broker
+    - runner-ops
+    - runner-build
+    - runner-release
+    depends_on:
+      init-secrets:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - rabbitmq-diagnostics
+      - -q
+      - ping
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 10s
+  minio:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/minio:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: minio
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    mem_limit: 600m
+    cpus: 1.0
+    pids_limit: 160
+    tmpfs:
+    - /tmp:size=48m,noexec,nosuid
+    environment:
+      MINIO_ROOT_USER_FILE: root-user
+      MINIO_ROOT_PASSWORD_FILE: root-password
+      MINIO_BROWSER: 'off'
+    volumes:
+    - objects:/data
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/minio:/run/secrets:ro
+    networks:
+    - storage
+    depends_on:
+      init-secrets:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - /deploy-init
+      - minio-health
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+  minio-init:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/minio-init:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: minio-init
+      args: *build-args
+    command: ["minio"]
+    restart: 'no'
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    cap_add:
+    - DAC_OVERRIDE
+    read_only: true
+    mem_limit: 256m
+    pids_limit: 64
+    tmpfs:
+    - /tmp:rw,nosuid,nodev,size=32m
+    environment:
+      AIOPS_INIT_SECRETS_DIR: /secrets
+      HOME: /tmp
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}:/secrets:ro
+    networks:
+    - storage
+    depends_on:
+      init-secrets:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+  alertmanager:
+    image: ${ALERTMANAGER_IMAGE:-docker.m.daocloud.io/prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba}
+    user: "65532:65532"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=16m
+    mem_limit: 128m
+    cpus: 1.0
+    pids_limit: 64
+    command:
+    - --config.file=/etc/alertmanager/config/alertmanager.yml
+    - --storage.path=/etc/alertmanager/data
+    - --web.listen-address=:9093
+    - --cluster.listen-address=
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/alertmanager:/etc/alertmanager
+    ports:
+    - "${ALERTMANAGER_BIND:-127.0.0.1}:${ALERTMANAGER_PORT:-10404}:9093"
+    networks:
+    - alertmanager
+    - ingress
+    depends_on:
+      init-secrets:
+        condition: service_completed_successfully
+      alert:
+        condition: service_healthy
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - wget
+      - -q
+      - -O
+      - /dev/null
+      - http://127.0.0.1:9093/-/healthy
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+  platform:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/platform:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: platform
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/platform:/run/secrets:ro
+    networks:
+    - control
+    - data
+    - broker
+    - runner-ops
+    - runner-build
+    - runner-release
+    - session
+    depends_on:
+      init-secrets:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  gateway:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/gateway:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: gateway
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/gateway:/run/secrets:ro
+    networks:
+    - ingress
+    - control
+    - alertmanager
+    depends_on:
+      platform:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    ports:
+    - ${WEB_BIND:-0.0.0.0}:${WEB_PORT:-10000}:${WEB_CONTAINER_PORT:-80}
+    environment:
+      AIOPS_GATEWAY_SCHEME: ${AIOPS_GATEWAY_SCHEME:-http}
+  asset:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/asset:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: asset
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/asset:/run/secrets:ro
+    networks:
+    - control
+    - data
+    - broker
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  observability:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/observability:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: observability
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/observability:/run/secrets:ro
+    networks:
+    - control
+    - data
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  automation:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/automation:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: automation
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/automation:/run/secrets:ro
+    networks:
+    - control
+    - data
+    - broker
+    - runner-ops
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  delivery:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/delivery:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: delivery
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/delivery:/run/secrets:ro
+    networks:
+    - control
+    - data
+    - broker
+    - storage
+    - runner-build
+    - runner-release
+    - egress
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  alert:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/alert:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: alert
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/alert:/run/secrets:ro
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/alertmanager:/etc/alertmanager:rw
+    networks:
+    - control
+    - data
+    - broker
+    - alertmanager
+    environment:
+      AIOPS_ALERTMANAGER_URL: http://alertmanager:9093
+      AIOPS_ALERTMANAGER_CONFIG: /etc/alertmanager/config/alertmanager.yml
+      AIOPS_ALERTMANAGER_TOKEN_FILE: /etc/alertmanager/webhook-token
+      AIOPS_ALERTMANAGER_WEBHOOK_BASE: http://gateway/hooks/alert/alertmanager
+      AIOPS_ALERTMANAGER_PORT: ${ALERTMANAGER_PORT:-10404}
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  aiops:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/aiops:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: aiops
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/aiops:/run/secrets:ro
+    networks:
+    - control
+    - data
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  knowledge:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/knowledge:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: knowledge
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/knowledge:/run/secrets:ro
+    networks:
+    - control
+    - data
+    - storage
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  itsm:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/itsm:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: itsm
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/itsm:/run/secrets:ro
+    networks:
+    - control
+    - data
+    - broker
+    - storage
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  bastion:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/bastion:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: bastion
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/bastion:/run/secrets:ro
+    networks:
+    - control
+    - data
+    - storage
+    - session
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  ops-worker:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/ops-worker:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: ops-worker
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532
+    mem_limit: 128m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/ops-worker:/run/secrets:ro
+    networks:
+    - runner-ops
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      automation:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  build-runner:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/build-runner:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: build-runner
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=0700,uid=65532,gid=65532
+    mem_limit: 640m
+    cpus: 2.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/build-runner:/run/secrets:ro
+    networks:
+    - runner-build
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      delivery:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  release-runner:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/release-runner:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: release-runner
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532
+    mem_limit: 128m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/release-runner:/run/secrets:ro
+    networks:
+    - runner-release
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      delivery:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+  session-gateway:
+    image: ${AIOPS_IMAGE_PREFIX:-aiops}/session-gateway:${AIOPS_VERSION:-1.1.0}
+    build:
+      context: .
+      dockerfile: deploy/compose/images.Dockerfile
+      target: session-gateway
+      args: *build-args
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 8m
+        max-file: '3'
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532
+    mem_limit: 128m
+    cpus: 1.0
+    pids_limit: 160
+    volumes:
+    - ${AIOPS_SECRETS_DIR:-./.local/aiops/secrets}/session-gateway:/run/secrets:ro
+    networks:
+    - session
+    depends_on:
+      platform:
+        condition: service_healthy
+      init-db:
+        condition: service_completed_successfully
+      bastion:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - /service
+      - probe
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+networks:
+  ingress: {}
+  control:
+    internal: true
+  data:
+    internal: true
+  storage:
+    internal: true
+  broker:
+    internal: true
+  runner-ops:
+    internal: true
+  runner-build:
+    internal: true
+  runner-release:
+    internal: true
+  session:
+    internal: true
+  alertmanager:
+    internal: true
+  egress: {}
+volumes:
+  database: {}
+  objects: {}
+  messages: {}
+  pgsocket: {}

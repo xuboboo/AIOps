@@ -23,6 +23,8 @@
     "automation.group.jobs",
     "automation.group.cancel",
     "automation.group.supervise",
+    "automation.group.remediate",
+    "automation.group.arm",
     "automation.server.execute",
     "automation.server.read",
     "automation.server.approve",
@@ -66,6 +68,16 @@
       "any": [
         "automation.template.review",
         "automation.template.approve"
+      ]
+    },
+    {
+      "path": "autonomy",
+      "label": "自主处置",
+      "order": 5,
+      "any": [
+        "automation.group.remediate",
+        "automation.group.arm",
+        "automation.group.jobs"
       ]
     }
   ],

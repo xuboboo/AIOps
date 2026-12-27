@@ -42,6 +42,7 @@ func evidence(r *Request) any {
 		v := rules[Str(row, "rule_id")]
 		out = append(out, M{"incident_id": row["incident_id"], "episode_id": row["episode_id"], "event_id": row["event_id"],
 			"target_id": target, "rule_id": v.ID, "version": snapshot["revision"], "rule_version": v.Revision,
+			"episode_rule_version": snapshot["rule_version"], "recurrence_window_seconds": snapshot["recurrence_window_seconds"],
 			"metric": v.Data["metric"], "unit": v.Data["unit"], "threshold": v.Data["threshold"], "operator": v.Data["operator"],
 			"environment": v.Data["environment"], "severity": snapshot["severity"], "occurred_at": snapshot["since"],
 			"observed_at": snapshot["last_seen"], "available_at": row["at"], "recovered_at": snapshot["recovered_at"],

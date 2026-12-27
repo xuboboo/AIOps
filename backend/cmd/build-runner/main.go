@@ -69,8 +69,26 @@ func perform(t *execution.Task, out *Output) (reason string) {
 	var in BuildInput
 	t.Call("start", t.Claim, &in)
 	cfg := in.Recipe
-	if !cfg.Valid() || cfg.Capability() != t.Capability || !SafeSource(in.Source) || Digest(in.Source) != in.Digest || !SHA.MatchString(in.Commit) ||
+	sourceKind := in.SourceKind
+	if sourceKind == "" {
+		sourceKind = "single"
+	}
+	if !cfg.Valid() || cfg.Capability() != t.Capability || len(in.Source) == 0 || Digest(in.Source) != in.Digest || !SHA.MatchString(in.Commit) ||
 		cfg.Node != "" && cfg.Node != t.Claim.Node || !slices.Contains(cfg.Parameters, in.Parameter) {
+		return "policy"
+	}
+	resolved, validInputs := cfg.Resolve(in.Params)
+	if !validInputs || !sameParams(resolved, in.Params) {
+		return "policy"
+	}
+	sourceOK := false
+	switch sourceKind {
+	case "single":
+		sourceOK = SafeSource(in.Source)
+	case "archive":
+		sourceOK = cfg.Mode == "native"
+	}
+	if !sourceOK {
 		return "policy"
 	}
 	if cfg.Mode == "native" && !toolchain() {
@@ -103,7 +121,7 @@ func perform(t *execution.Task, out *Output) (reason string) {
 		Permit(permit.Allow)
 		switch st.Kind {
 		case "pull", "validate", "dependencies":
-			if !SafeSource(in.Source) {
+			if !sourceOK {
 				pr.Code = "policy"
 			} else {
 				pr.Digest = in.Digest
@@ -111,7 +129,11 @@ func perform(t *execution.Task, out *Output) (reason string) {
 		case "compile":
 			var result EngineResult
 			if cfg.Mode == "native" {
-				result = native(in.Source)
+				if sourceKind == "archive" {
+					result = nativeTree(in.Source, cfg.Target, resolved)
+				} else {
+					result = native(in.Source)
+				}
 			} else {
 				result = bridge(ctx, "compile", in.Source)
 			}
@@ -169,4 +191,16 @@ func perform(t *execution.Task, out *Output) (reason string) {
 		}
 	}
 	return ""
+}
+
+func sameParams(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if bv, ok := b[k]; !ok || bv != v {
+			return false
+		}
+	}
+	return true
 }

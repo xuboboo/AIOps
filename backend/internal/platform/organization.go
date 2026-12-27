@@ -199,7 +199,8 @@ func (s *Server) adminRoutes() {
    JOIN services s ON s.name=m.id
    WHERE m.enabled AND s.enabled AND EXISTS(SELECT 1 FROM effective_access a JOIN service_groups g ON a.group_id=g.group_id
    WHERE g.service_id=s.id AND a.user_id=$1 AND a.permission IN (SELECT jsonb_array_elements_text(menu->'any'))
-   AND ((a.permission LIKE '%.create' AND resource_type='group') OR resource_type=split_part(a.permission,'.',2)))
+   AND ((a.permission LIKE '%.create' AND resource_type='group') OR resource_type=split_part(a.permission,'.',2)
+     OR (resource_type='group' AND a.permission IN ('alert.alertmanager.read','alert.alertmanager.configure','alert.alertmanager.silence'))))
    ORDER BY (m.manifest->>'order')::int,menu->>'order'`, c.Subject)
 	})
 	s.settingsRoutes()

@@ -101,6 +101,29 @@ func (s *Server) credentialRoutes() {
 			return M{"reference": "vault:" + id}
 		})
 	})
+	// A service can only reveal a credential it already holds an explicit
+	// reference for. The reference is attached by the module while acting for
+	// an authenticated user, so losing membership or a project removes the
+	// module's use path without ever exposing the vault to the browser.
+	s.internal("credentials/reveal", serviceRequired, "credential.reveal", func(c *C) any {
+		var v struct {
+			Credential string `json:"credential_id"`
+			Group      string `json:"group_id"`
+			Consumer   string `json:"consumer"`
+		}
+		c.Bind(&v)
+		Require(IsID(v.Credential) && IsID(v.Group) && safeName.MatchString(v.Consumer), "凭据引用无效")
+		c.Resource = v.Credential
+		var kind string
+		var sealed []byte
+		Must(c.Row(`SELECT k.kind,k.cipher FROM credentials k
+ WHERE k.id=$1 AND k.group_id=$2 AND k.revoked_at IS NULL AND k.expires_at>now()
+ AND EXISTS(SELECT 1 FROM credential_references r WHERE r.credential_id=k.id AND r.service_id=$3 AND r.consumer=$4)`,
+			v.Credential, v.Group, c.Service, v.Consumer).Scan(&kind, &sealed))
+		secret := s.open(v.Credential, sealed)
+		defer clear(secret)
+		return M{"kind": kind, "secret": string(secret)}
+	})
 	// Only the per-service infrastructure identity for an explicitly provisioned
 	// purpose is resolved here. No user credential can be addressed by this API.
 	s.internal("workload", serviceRequired, "workload.resolve", func(c *C) any {

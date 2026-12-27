@@ -1,5 +1,13 @@
 # T00 基础平台交接（原任务）
 
+> **V1.1 回填口径（2026-12-23）**：按[用户决策覆盖记录 V1.1](../00-总体架构与公共契约/user-decisions-v1.1.md)执行——默认 Web 端口 HTTP 直出、不强制 443/SSL；内部 mTLS 为可选生产加固（开发默认 HTTP + 服务 Token/身份头）；出站首期默认允许；执行池首期同机逻辑隔离；Langfuse 不设额外限制；T07 底座为 WeKnora。本文与上述冲突的旧表述以本口径及覆盖记录为准。
+
+## 公共服务交付范围（R02、R07、R11、R23、R25）
+
+T00 仍为一个核心服务。节点登记、排队、防重、操作占用与审计是公共能力；审批结论、批次、重试安全性和恢复由业务模块决定。按[跨模块规则](../00-总体架构与公共契约/module-boundaries-v1.md)提供申请占用、续约、核验、释放和待核实查询；展示占用来源和授权详情链接，无权时仅提示存在冲突。协调不可用不新启冲突写入，不影响独立只读查询。
+
+工作台和顶部消息入口按授权展示我的待办、告警、作业、构建发布、工单及系统消息。支持分类、未读数、已读和全部已读。来源事件、收件人、消息动作联合防重；仅存受控摘要引用与已读状态。列表、计数、跳转复核现权，来源不可用时隐藏未核验条目并提示数据不完整。读消息不确认告警、不通过审批。开发看构建，值班看故障，员工看我的申请；多角色按有效权限合并去重。
+
 进度沿用 [Basic 实施计划](basic-v1-plan.md)，本页仅记录交接条件，不重复派工。
 
 当前功能入口为通用设置、组织管理、连接管理、安全与审计、系统管理。工作台独立于设置。B06/B08/B09/B12/B13 按 [实施计划](basic-v1-plan.md) 交接，五类连接按 [B08 验收说明](basic-connections-v1.md) 分别核对引用、隔离、停用和删除保护。配置历史、任务、风险与清理记录随所属页面展示，不新建独立中心。危险操作基线在各执行入口开放前按 [T09-12](../10-T09-全平台集成与验收/T09-integration.md) 验证。
@@ -118,7 +126,7 @@ T00 当前只提供用户授权、服务 Token 和归属组存在性校验契约
 - **构建节点**：登记操作系统、架构、可用执行环境、工具链版本、支持的容器/原生/镜像构建能力与授权项目。原生能力单独启用，仅允许 T04 在选定的专用构建节点执行；登记节点不自动授予项目使用权。按 [T09-19](../10-T09-全平台集成与验收/T09-integration.md) 核验指定节点与实际运行节点一致。
 - 小规模环境提供默认运维执行节点；跨机房、云网络或客户现场按区域部署一个或多个节点，主动领取任务。不在每台目标主机安装 Agent。
 - T03 与 T04 共用 RabbitMQ 服务、定时触发、排队、并发、超时、取消、脱敏日志传输及状态回传机制。作业计划、编排、审批与权限仍归业务模块；调度只匹配获准的用途、区域、目标及能力。停用、离线或无匹配节点时不派新任务，提示原因，不跨范围兜底。
-- **运维、构建、发布三个执行池相互隔离**：分别限制队列收发权限、执行身份、凭据、网络、工作目录和缓存。构建环境不得接触运维或部署凭据、管理接口或宿主控制权限。
+- **运维、构建、发布三个执行池相互隔离**：首期允许同机部署，按逻辑隔离执行，分别限制队列收发权限、执行身份、凭据、网络、工作目录和缓存。构建环境不得接触运维或部署凭据、管理接口或宿主控制权限。
 - 按模块及任务标识防重，执行及重试前按[委托契约](basic-delegation-v1.md)复核授权和目标快照。队列不含明文凭据。超时、断连或取消后核验远端状态；结果未知标记待核验，不盲目重发，不宣称已停止。按 [T09-18](../10-T09-全平台集成与验收/T09-integration.md) 联验。
 
 ## T02/T03 公共能力交付矩阵（T00 统一评审）
@@ -133,25 +141,27 @@ T00 当前只提供用户授权、服务 Token 和归属组存在性校验契约
 | 2 | 动态资源服务授权 | 开发中（真实 ID 和范围已实现，模块资源复核待联调） | D2 | `docs/basic-delegation-v1.md`、`docs/module-contract-v1.md` | 真实 resource_id 精确授权，跨组、伪造归属、通配资源和未登记资源全部拒绝 | 是 |
 | 3 | B07 凭据使用闭环 | 开发中 | D3 | `docs/basic-identity-v1.md` | 只提交 credential reference，平台签发短时使用授权，过期、轮换、吊销和越权引用拒绝，秘密不出现在响应、日志和队列 | 是 |
 | 4 | 统一业务审计接收 | 开发中（接收接口已实现，模块 outbox 待联调） | D4 | `docs/basic-business-audit-v1.md` | 服务身份绑定、委托主体绑定、成功/拒绝/失败、request_id 查询、重复 event_id 幂等和脱敏检查 | 是 |
-| 5 | 服务身份及 mTLS | 开发中（指纹映射已实现，TLS 终止待 T09） | D5 | `docs/basic-service-identity-v1.md` | 有效证书映射、SAN 不匹配、过期、吊销、模块停用和伪造身份头拒绝 | 是 |
+| 5 | 服务身份及可选 mTLS | 开发中（指纹映射已实现；V1.1 首期用服务 Token/身份头，mTLS 为可选加固，不阻塞首期） | D5 | `docs/basic-service-identity-v1.md` | 有效 Token/身份头映射；启用 mTLS 时再验证书 SAN、过期、吊销、模块停用和伪造身份头拒绝 | 是 |
 | 6 | 模块清单及权限联调 | 开发中 | D6 | `docs/basic-catalog-v1.md`、`docs/module-contract-v1.md` | observability/automation 清单离线校验、导入幂等、权限目录发布、菜单和网关路由联调 | 是 |
 | 7 | 可复现基线及测试环境 | 开发中 | D7 | `docs/tasks/parallel-development.md`、`deploy/basic/` | 空库启动、固定镜像摘要、无 `.env` 启动、健康检查、回滚和 T09 联合验收证据 | 是 |
 | 8 | T03/T04 节点管理与公共调度 | 待验证 | 首次执行前 | 本文执行节点与公共调度 | T09-18 隔离、撤权、防重和中断 | 是 |
 
 ### T02 Observability 模块依赖
 
+默认观测链为 Prometheus + Loki + Tempo + OTel，规则计算与路由复用 Alertmanager，Loki 原生多租户承接日志授权隔离，展示由平台自建自定义监控面板承担。表中 3、4、6～8 为默认链必测（含联合授权、多数据源、采集凭据、Remote Write、临时配置生成与采集入口）；公共连接引用、联合授权、后端身份和审计适用于全链，按 1～10 及 T09-14 验证。
+
 | 序号 | 公共能力 | 状态 | 预计交付 | 接口文档 | 测试方式 | T02 阻塞 |
 |---|---|---|---|---|---|---|
 | 1 | observability 独立模块注册、权限目录、菜单、网关接入 | 需要新增 | D6 | `docs/basic-observability-contract-v1.md`、`docs/basic-catalog-v1.md` | 清单离线校验、导入快照、权限版本、菜单路径、`/api/observability/v1/*` 路由和停用回退 | 是 |
 | 2 | 用户、模块服务身份、非用户采集身份认证 | 开发中（用户/服务身份已实现，采集身份待新增） | D5 | `docs/basic-service-identity-v1.md`、`docs/basic-observability-contract-v1.md` | 用户 Bearer、mTLS 服务身份、采集身份三类主体分别验证，拒绝身份头伪造 | 是 |
-| 3 | Prometheus 实例与主机资源联合授权，禁止跨组拼接，支持即时撤权 | 需要新增 | D2 | `docs/basic-observability-contract-v1.md` | 实例和主机必须同组且同一授权上下文，跨组组合、资源伪造、撤权后读取均拒绝 | 是 |
-| 4 | 多 Prometheus 数据源并行启用、按 ID 获取连接、引用检查 | 开发中 | D3 | `docs/basic-observability-contract-v1.md`、`docs/basic-connections-v1.md` | 两个数据源独立读写、按 ID 取连接、删除被引用连接返回 409 | 是 |
+| 3 | Prometheus 实例与主机资源联合授权，禁止跨组拼接，支持即时撤权 | 需要新增 | D2 | `docs/basic-observability-contract-v1.md` | 归属可不同，数据源与目标动作须同一有效授权上下文覆盖，跨组组合、资源伪造、撤权后读取均拒绝 | 仅阻塞相应 Prometheus 兼容能力 |
+| 4 | 多 Prometheus 数据源并行启用、按 ID 获取连接、引用检查 | 开发中 | D3 | `docs/basic-observability-contract-v1.md`、`docs/basic-connections-v1.md` | 两个数据源独立读写、按 ID 取连接、删除被引用连接返回 409 | 仅阻塞相应 Prometheus 兼容能力 |
 | 5 | 监控后端及存储身份确认，禁止不同数据源指向同一存储 | 需要新增 | D3 | `docs/basic-observability-contract-v1.md` | 创建和更新时校验后端身份指纹/存储标识，重复指向拒绝或进入明确的共享声明流程 | 是 |
-| 6 | 服务发现凭据、Remote Write 凭据签发/验证/轮换/吊销 | 需要新增 | D3 | `docs/basic-observability-contract-v1.md`、`docs/basic-identity-v1.md` | 短时凭据验证、轮换重放、吊销即时生效、凭据只以引用流转 | 是 |
-| 7 | `/api/observability/v1/write` 采集入口及 HTTPS 网关规则 | 需要新增 | D6 | `docs/basic-observability-contract-v1.md`、`deploy/basic/gateway.conf` | 默认 443 路由、可选独立端口、非 HTTPS 拒绝、错误路径不旁路平台授权 | 是 |
-| 8 | 数据库集中配置及 Prometheus 临时原生配置生成 | 需要新增 | D3 | `docs/basic-observability-contract-v1.md`、`docs/basic-connections-v1.md` | 配置版本、生成内容不含秘密、临时文件权限、刷新和撤销后生成结果校验 | 是 |
+| 6 | 服务发现凭据、Remote Write 凭据签发/验证/轮换/吊销 | 需要新增 | D3 | `docs/basic-observability-contract-v1.md`、`docs/basic-identity-v1.md` | 短时凭据验证、轮换重放、吊销即时生效、凭据只以引用流转 | 仅阻塞相应 Prometheus 兼容能力 |
+| 7 | `/api/observability/v1/write` 采集入口及 HTTPS 网关规则 | 需要新增 | D6 | `docs/basic-observability-contract-v1.md`、`deploy/basic/gateway.conf` | 默认 Web 端口路由、可选独立端口、TLS 可选、错误路径不旁路平台授权 | 仅阻塞相应 Prometheus 兼容能力 |
+| 8 | 数据库集中配置及 Prometheus 临时原生配置生成 | 需要新增 | D3 | `docs/basic-observability-contract-v1.md`、`docs/basic-connections-v1.md` | 配置版本、生成内容不含秘密、临时文件权限、刷新和撤销后生成结果校验 | 仅阻塞相应 Prometheus 兼容能力 |
 | 9 | 统一审计、公共前端组件、服务健康、公共事件通知契约 | 开发中 | D4/D6 | `docs/basic-business-audit-v1.md`、`docs/module-contract-v1.md`、`docs/basic-observability-contract-v1.md` | 审计 request_id 追踪、前端公共组件类型检查、`healthz/readyz`、事件 envelope 和重复消费 | 是 |
-| 10 | SigNoz、Langfuse 共用平台授权判定，覆盖数据源、项目、环境、目标和动作；撤权即时生效 | 待验证 | 相关入口开放前 | `docs/basic-observability-contract-v1.md` | T09-14 验证同项目不同资源、跨组、直达及缓存撤权 | 是（对应入口） |
+| 10 | Prometheus、Loki、Tempo、Langfuse 共用平台授权判定与强制标签/租户头注入，覆盖数据源、项目、环境、目标和动作；撤权即时生效 | 待验证 | 相关入口开放前 | `docs/basic-observability-contract-v1.md` | T09-14 验证同项目不同资源、跨组、直达、构造越界 PromQL/LogQL/TraceQL、伪造租户头与缓存撤权 | 是（对应入口） |
 
 ### 交付边界
 

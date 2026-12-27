@@ -12,6 +12,16 @@ const titles:Row={create:'新建流水线',edit:'编辑流水线',build:'手动�
 const allow=(v:Row,op:string)=>can('delivery.pipeline.'+op,v.id)&&can('delivery.group.'+op,v.group_id)
 const endpoint=()=>root+'pipelines/'+current.value.id
 const url=()=>location.origin+'/hooks/delivery/git?pipeline='+current.value.id
+function paramDefaults(recipe:Row){
+ const values:Row={}
+ for(const p of (recipe.params||[])){
+  let v=p.default??''
+  if(p.type==='choice'&&!v)v=p.choices?.[0]??''
+  if(p.type==='boolean'&&!v)v='false'
+  values[p.name]=v
+ }
+ return values
+}
 async function choose(){
  const repo=repos.value.find(v=>v.id===form.value.repository_id)
  if(!repo)return
@@ -40,7 +50,7 @@ function open(kind:string,row?:Row){
    }
    if(kind==='build'){
     refs.value=(await api(root+'repositories/'+c.repository_id)).refs
-    form.value={ref:'refs/heads/'+c.branch,parameter:c.recipe.parameters[0]}
+    form.value={ref:'refs/heads/'+c.branch,parameter:c.recipe.parameters[0],inputs:paramDefaults(c.recipe)}
    }
    if(kind==='trigger')form.value={enabled:c.trigger.configured,reference:''}
   }
@@ -123,9 +133,20 @@ async function save(){
    <optgroup label="标签"><option v-for="(_,key) in refs.tags" :value="'refs/tags/'+key">{{key}}</option></optgroup>
    <optgroup label="提交"><option v-for="hash in refs.commits">{{hash}}</option></optgroup></select></label>
   <label>构建标记<select required v-model="form.parameter"><option v-for="s in current.data.recipe.parameters">{{s}}</option></select></label>
+  <template v-if="(current.data.recipe.params||[]).length">
+   <div v-for="p in current.data.recipe.params" :key="p.name" class="param-input">
+    <label>{{p.label||p.name}}<small v-if="p.required"> *</small>
+     <textarea v-if="p.type==='text'" v-model="form.inputs[p.name]" rows="2" :required="p.required"></textarea>
+     <select v-else-if="p.type==='choice'" v-model="form.inputs[p.name]"><option v-for="v in p.choices" :value="v">{{v}}</option></select>
+     <select v-else-if="p.type==='boolean'" v-model="form.inputs[p.name]"><option value="true">true</option><option value="false">false</option></select>
+     <input v-else v-model="form.inputs[p.name]" :required="p.required" maxlength="1024">
+     <small class="muted" v-if="p.help">{{p.help}}</small>
+    </label>
+   </div>
+  </template>
   <small>提交时会重新读取远端，并锁定实际提交与生效版本。</small>
  </template>
  </div>
 </Modal>
 </template>
-<style scoped>pre,code{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<style scoped>pre,code{white-space:pre-wrap;overflow-wrap:anywhere}.param-input textarea,.param-input input,.param-input select{width:100%}</style>

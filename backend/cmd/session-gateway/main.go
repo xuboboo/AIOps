@@ -11,6 +11,7 @@ import (
 	. "github.com/xuboboo/AIOps/backend/pkg/web"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -74,7 +75,7 @@ func (s *server) open(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.CloseNow()
-	ws.SetReadLimit(4096)
+	ws.SetReadLimit(1 << 20)
 	session := &channel{ws: ws, svc: s, reason: "authorization"}
 	defer session.end()
 	session.serve(r.Context())
@@ -85,6 +86,7 @@ type channel struct {
 	svc    *server
 	work   Work
 	reason string
+	sendMu sync.Mutex
 }
 
 func (c *channel) call(ctx context.Context, op string, body, out any) {
@@ -94,6 +96,8 @@ func (c *channel) call(ctx context.Context, op string, body, out any) {
 func (c *channel) send(ctx context.Context, v any) bool {
 	limit, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
 	return c.ws.Write(limit, websocket.MessageText, JSON(v)) == nil
 }
 func (c *channel) end() {
@@ -154,7 +158,8 @@ func (c *channel) serve(parent context.Context) {
 	c.call(parent, "claim", ticket, &c.work)
 	work := c.work
 	Permit(work.Session == ticket.Session && work.Secret != "" && IsID(work.Delegation) &&
-		(work.Mode == "readonly" && work.Endpoint.User == "viewer" || work.Mode == "files" && work.Endpoint.User == "exchange"))
+		(work.Mode == "readonly" && work.Endpoint.User == "viewer" || work.Mode == "files" && work.Endpoint.User == "exchange" ||
+			work.Mode == "ssh" && work.Endpoint.User != ""))
 	link, code := controlledssh.Open(&C{Context: parent, ID: NewID()}, c.svc.client, p.SSHCertRequest{Job: work.Session, Delegation: work.Delegation, Endpoint: work.Endpoint})
 	if link == nil {
 		c.reason = code
@@ -168,6 +173,13 @@ func (c *channel) serve(parent context.Context) {
 	defer cancel(nil)
 	go c.heartbeat(ctx, cancel)
 	c.reason = "disconnected"
+	if work.Mode == "ssh" {
+		c.serveInteractive(ctx, cancel, link, ticket)
+		if cause, ok := context.Cause(ctx).(failure); ok {
+			c.reason = string(cause)
+		}
+		return
+	}
 	if !c.send(ctx, M{"type": "ready", "mode": work.Mode, "operations": work.Operations}) {
 		return
 	}

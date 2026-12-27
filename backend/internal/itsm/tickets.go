@@ -41,16 +41,26 @@ func (m rights) eligible(action string) []string {
 	return out
 }
 func (m rights) permits(r *Request, t M, action string) bool {
-	app := m[Str(t, "application_group")]["apply"] && r.Subject == t["applicant"]
-	staff := m[Str(t, "handling_group")]["handle"]
-	review := app || t["applicant"] == "" && m[Str(t, "handling_group")]["review"] && r.Subject == t["reviewer"]
+	appGroup := Str(t, "application_group")
+	group := Str(t, "handling_group")
+	app := m[appGroup]["apply"] && r.Subject == t["applicant"]
+	// A designated verifier takes over confirmation after handover. Before
+	// handover only an incident ticket (no applicant) uses the routing reviewer.
+	verifier := m[group]["review"] && Str(t, "reviewer") != "" && r.Subject == t["reviewer"] &&
+		(t["applicant"] == "" || boolAt(t, "handover"))
+	review := app && !boolAt(t, "handover") || verifier
+	staff := m[group]["handle"]
+	// Configuring both the application group and the handling group is the
+	// ITSM administrator role; it is narrower than merely being a member of
+	// the applicant group (which every applicant group member can be).
+	admin := m[appGroup]["configure"] && m[group]["configure"]
 	switch action {
 	case "read":
-		return app || staff || review
+		return app || staff || review || admin
 	case "confirm", "return":
 		return review && t["status"] == "confirmation" && r.Subject != t["handler"]
 	case "withdraw":
-		return app && t["status"] == "pending" && t["handler"] == ""
+		return app && !boolAt(t, "handover") && t["status"] == "pending" && t["handler"] == ""
 	case "claim":
 		return staff && t["status"] == "pending" && t["handler"] == "" && r.Subject != t["reviewer"] && r.Subject != t["applicant"]
 	case "assign":
@@ -63,18 +73,23 @@ func (m rights) permits(r *Request, t M, action string) bool {
 		return staff && t["status"] == "closed" && Str(t, "incident_id") != ""
 	case "retry":
 		return staff
+	case "handover":
+		return admin && OneOf(Str(t, "status"), "pending", "processing", "confirmation")
 	}
 	return false
 }
 func view(r *Request, t M, m rights) M {
 	Visible(m.permits(r, t, "read"))
 	actions := []string{}
-	for _, op := range []string{"claim", "assign", "submit", "confirm", "return", "withdraw", "comment", "attach", "retry", "reopen"} {
+	for _, op := range []string{"claim", "assign", "submit", "confirm", "return", "withdraw", "comment", "attach", "retry", "reopen", "handover"} {
 		if m.permits(r, t, op) {
 			actions = append(actions, op)
 		}
 	}
 	t["actions"] = actions
+	active := OneOf(Str(t, "status"), "pending", "processing", "confirmation")
+	t["overdue"] = active && t["expected_at"] != nil && !timeAt(t, "expected_at").After(Now())
+	t["fallback_waiting"] = active && boolAt(t, "fallback_used") && Str(t, "handler") == "" && !boolAt(t, "assignment_issue")
 	return t
 }
 func ticket(r *Request, lock bool) M {
@@ -100,16 +115,18 @@ func list(r *Request) any {
 		tab = "pending"
 	}
 	Require(OneOf(tab, "", "mine", "pending", "history", "all"), "未知标签")
+	configure := m.eligible("configure")
 	rows := r.Rows(`SELECT * FROM tickets WHERE
  ((applicant=$1 AND application_group=ANY($2::text[])) OR handling_group=ANY($3::text[])
-   OR (applicant='' AND reviewer=$1 AND handling_group=ANY($4::text[])))
+   OR (applicant='' AND reviewer=$1 AND handling_group=ANY($4::text[]))
+   OR (application_group=ANY($16::text[]) AND handling_group=ANY($16::text[])))
  AND ($5='' OR number=$5 OR strpos(lower(title),lower($5))>0 OR strpos(lower(result),lower($5))>0)
  AND ($6='' OR status=$6) AND ($7='' OR category=$7) AND ($8='' OR applicant=$8)
  AND ($9='' OR handler=$9) AND ($10='' OR handling_group=$10) AND ($11='' OR business_id=$11)
  AND ($12::timestamptz IS NULL OR CASE WHEN $14 THEN closed_at ELSE created_at END >= $12)
  AND ($13::timestamptz IS NULL OR CASE WHEN $14 THEN closed_at ELSE created_at END < $13)
  AND ($15='' OR incident_id=$15) ORDER BY updated_at DESC,id`,
-		r.Subject, m.eligible("apply"), m.eligible("handle"), m.eligible("review"), q("q"), q("status"), q("category"), q("applicant"), q("handler"), q("group"), q("business_id"), from, until, q("time") == "closed", q("incident_id"))
+		r.Subject, m.eligible("apply"), m.eligible("handle"), m.eligible("review"), q("q"), q("status"), q("category"), q("applicant"), q("handler"), q("group"), q("business_id"), from, until, q("time") == "closed", q("incident_id"), configure)
 	out := []M{}
 	for _, t := range rows {
 		if !m.permits(r, t, "read") {
@@ -150,6 +167,7 @@ func detail(r *Request) any {
 	t["episodes"] = r.Rows("SELECT * FROM episodes WHERE incident_id=$1 ORDER BY occurred_at", t["incident_id"])
 	t["attachments"] = r.Rows("SELECT id,actor,name,(object->>'bytes')::int bytes,created_at FROM attachments WHERE ticket_id=$1 ORDER BY created_at", r.Resource)
 	t["notifications"] = r.Notices(r.Resource)
+	t["policy"] = policyJSON(Str(t, "handling_group"), loadPolicy(r, Str(t, "handling_group")))
 	return t
 }
 func create(r *Request) any {
@@ -206,4 +224,5 @@ func Configure(s *Server) {
 	s.API("POST", "tickets/{id}/notifications/{notice}/retry", "ticket.retry", retry)
 	s.API("GET", "options", "queue.list", options)
 	s.API("PUT", "routes", "queue.configure", configure)
+	go monitor(s)
 }

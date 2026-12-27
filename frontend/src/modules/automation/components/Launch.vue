@@ -62,7 +62,7 @@ async function submit(){
   <h2>{{v.name}} · V{{spec.version}}</h2>
   <p v-if="v.retry" class="notice">{{v.server?'复查会在该主机执行原模板的全部检查。':'重新申请会生成新作业。'}}已按当前权限预选 {{selection.length}} 台，原作业共 {{v.retry.snapshot.targets.length}} 台。请核对已成功的步骤并调整范围，重新预检和审批。</p>
   <div class="fields">
-   <label>目的<select v-model="spec.purpose"><option value="inspection">例行巡检</option><option value="diagnosis">故障排查</option><option value="verification">变更后验证</option></select></label>
+   <label>目的<select v-model="spec.purpose"><option value="inspection">例行巡检</option><option value="diagnosis">故障排查</option><option value="verification">变更后验证</option><option value="remediation">自主处置（白名单动作）</option></select></label>
    <label>目标来源<select v-model="spec.collection_id" @change="chooseCollection"><option value="">单独选择资产</option><option v-for="c in collections" :value="c.id" :key="c.id">{{c.name}}</option></select></label>
    <label>每批台数<input type="number" min="1" max="5" required v-model.number="spec.batch_size"></label>
    <label>单步超时（秒）<input type="number" min="2" max="45" required v-model.number="spec.timeout_seconds"></label>

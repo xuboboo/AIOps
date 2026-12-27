@@ -1,6 +1,7 @@
 """Upgrade installed D0 services and workers without bootstrapping new identities."""
 
 import argparse
+from dataclasses import dataclass
 import json
 import os
 import shutil
@@ -15,6 +16,15 @@ from runners import active
 from d0 import Deployment, LOCAL, ROOT, build_image, run
 
 
+@dataclass(frozen=True)
+class Gateway:
+    deployment: Deployment
+    port: int
+    scheme: str
+    host: str
+    display_host: str
+
+
 def target(port):
     matches = []
     if not 1 <= port <= 65535:
@@ -23,14 +33,29 @@ def target(port):
         if path.parent.resolve().parent != LOCAL.resolve():
             continue
         cfg = json.loads(path.read_text(encoding="utf-8"))
-        binding = cfg.get("services", {}).get("gateway", {}).get("ports", [])
-        if binding == [f"127.0.0.1:{port}:443"]:
-            matches.append(path.parent.name)
+        gateway = cfg.get("services", {}).get("gateway", {})
+        bindings = gateway.get("ports", [])
+        if len(bindings) != 1:
+            continue
+        parts = str(bindings[0]).rsplit(":", 2)
+        if len(parts) != 3:
+            continue
+        bind, host_port, container_port = parts
+        if host_port != str(port) or container_port not in ("80", "443"):
+            continue
+        environment = gateway.get("environment", {})
+        scheme = environment.get("AIOPS_GATEWAY_SCHEME") if isinstance(environment, dict) else None
+        if scheme not in ("http", "https"):
+            scheme = "https" if container_port == "443" else "http"
+        bind = bind.strip("[]")
+        host = "127.0.0.1" if bind in ("127.0.0.1", "0.0.0.0", "localhost", "::", "") else bind
+        display = "localhost" if bind in ("127.0.0.1", "0.0.0.0", "localhost", "::", "") else host
+        matches.append(Gateway(Deployment(path.parent.name), port, scheme, host, display))
     if len(matches) != 1:
         raise RuntimeError(
-            f"Expected exactly one existing .local/aiops*/compose.json on port {port}, found {len(matches)}. Run from the original deployment checkout."
+            f"Expected exactly one existing .local/aiops*/compose.json gateway on port {port}, found {len(matches)}. Run from the original deployment checkout."
         )
-    return Deployment(matches[0])
+    return matches[0]
 
 
 def replace_file(path, contents):
@@ -69,20 +94,24 @@ def verify_existing(where, schemas):
         raise RuntimeError("Invalid vault key size")
 
 
-def probe(d, port):
-    ctx = ssl.create_default_context(cafile=str(d.where / "secrets/ca/tls.crt"))
-    opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)
-    )
+def probe(gateway):
+    if gateway.scheme == "https":
+        ctx = ssl.create_default_context(cafile=str(gateway.deployment.where / "secrets/ca/tls.crt"))
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)
+        )
+    else:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(
-        f"https://127.0.0.1:{port}/api/v1/auth/options", timeout=10
+        f"{gateway.scheme}://{gateway.host}:{gateway.port}/api/v1/auth/options", timeout=10
     ) as res:
         if res.status != 200 or "renewable" not in json.load(res):
             raise RuntimeError("Console did not respond")
 
 
 def upgrade(port):
-    d = target(port)
+    gateway = target(port)
+    d = gateway.deployment
     old_config, old_lock = d.file.read_bytes(), d.lock.read_bytes()
     config, records = json.loads(old_config), json.loads(old_lock)
     components, schemas = upgrade_plan(config["services"])
@@ -90,7 +119,7 @@ def upgrade(port):
     for key in components:
         if config["services"][key]["image"] != records[key]["image"]:
             raise RuntimeError("Compose and image lock disagree. No changes made.")
-    probe(d, port)
+    probe(gateway)
     print(
         f"Updating {d.name} at 127.0.0.1:{port}, retaining all volumes, users, service scopes and module settings.",
         flush=True,
@@ -111,7 +140,7 @@ def upgrade(port):
         d.compose(
             "up", "-d", "--no-deps", "--wait", "--wait-timeout", "100", *components
         )
-        probe(d, port)
+        probe(gateway)
 
     try:
         replace_file(d.file, json.dumps(config, indent=2).encode())
@@ -125,7 +154,7 @@ def upgrade(port):
             replace_file(d.lock, old_lock)
         apply()
         raise
-    print(f"Ready at https://localhost:{port}/system?open=all", flush=True)
+    print(f"Ready at {gateway.scheme}://{gateway.display_host}:{port}/system?open=all", flush=True)
 
 
 if __name__ == "__main__":

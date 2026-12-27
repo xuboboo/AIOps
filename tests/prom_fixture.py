@@ -33,7 +33,7 @@ def prepare_prom():
 
 
 def start_prom(a,g):
-    if DEPLOY.name not in ('aiops-check','aiops-demo'):
+    if DEPLOY.name != 'aiops-check':
         raise RuntimeError('Only disposable acceptance projects allowed')
     label='prom-'+uid()[:10]
     name=DEPLOY.name+'-'+label
@@ -60,7 +60,7 @@ def start_prom(a,g):
 
 
 def stop_prom(name):
-    if not name.startswith(('aiops-check-prom-','aiops-demo-prom-')):
+    if not name.startswith('aiops-check-prom-'):
         raise ValueError('invalid fixture')
     subprocess.run(['docker','stop','-t','2',name],capture_output=True)
 

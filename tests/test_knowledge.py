@@ -84,7 +84,7 @@ class Knowledge(unittest.TestCase):
         public=w.post(lib+'/documents',dict(name='共享.txt',format='txt',text='line1\nline2\nshared-err'))
         path=lib+'/documents/'+public['id']
         data=base64.b64encode(b'attachment').decode()
-        f=w.post(path+'/attachments',dict(name='demo.txt',bytes=data))
+        f=w.post(path+'/attachments',dict(name='sample.txt',bytes=data))
         file=path+'/attachments/'+f['id']
         self.assertEqual(data,b.get(file)['bytes'])
         self.assertEqual('共享.txt',b.get(path)['version']['title'])

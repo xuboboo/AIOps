@@ -1,5 +1,7 @@
 # Platform 服务身份与凭据引用 v1
 
+> **V1.1 回填口径（2026-12-23）**：按[用户决策覆盖记录 V1.1](../00-总体架构与公共契约/user-decisions-v1.1.md)执行——默认 Web 端口 HTTP 直出、不强制 443/SSL；内部 mTLS 为可选生产加固（开发默认 HTTP + 服务 Token/身份头）；出站首期默认允许；执行池首期同机逻辑隔离；Langfuse 不设额外限制；T07 底座为 WeKnora。本文与上述冲突的旧表述以本口径及覆盖记录为准。
+
 基线 `4b665d0` 上的 basic 工作树增量。路径相对 `/api/v1`，请求 JSON。生产必须使用 TLS。除 `/tokens/authorize` 外均要求用户登录会话。
 
 - 管理员 POST `/services` 提交 name、group UUID；GET `/services` 查 ID。PUT `/services/:id` 设置 enabled，停用吊销现有 Token，重新启用不恢复。

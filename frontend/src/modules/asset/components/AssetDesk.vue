@@ -23,6 +23,7 @@ const seq=ref<Row[]>([]),assets=ref<Row[]>([]),credentials=ref<Row[]>([]),enviro
 const form=ref<Row>({}),view=ref(''),history=ref<Row[]>([]),preview=ref<Row[]>([])
 const pageNo=ref(1),total=ref(0),failed=ref(false),busy=ref(false),loading=ref(false),detail=ref<Row>(),result=ref<Row>()
 const purposeLabels:Record<string,string>={observability:'监控',automation:'自动化运维',delivery:'持续交付',bastion:'人工访问'}
+const hasBastionAccess=computed(()=>!!auth.user?.admin||auth.access.some((a:Row)=>String(a.permission).startsWith('bastion.')))
 const attestedModules=['automation','bastion','delivery']
 const attestation=ref<Row>(),attestForm=ref<Row>()
 const createKinds=computed(()=> (props.page==='inventory'?kinds:[keys[props.page]]).filter(k=>can('asset.'+k+'.create')))
@@ -122,6 +123,7 @@ onMounted(async()=>{await load();if(route.query.id&&props.page==='inventory')saf
 <template>
 <PageHeader :title="titles[page]" :description="page==='inventory'?'每个资源只登记一次，按组共享。':page==='business'?'按环境维护业务入口、部署位置和依赖关系。':page==='collections'?'静态集合固定成员，动态集合按当前条件匹配。':page==='accounts'?'关联目标账号及用途，密码和密钥由平台托管。':'环境独立于资源类型。'">
  <button @click="load(pageNo)" :disabled="loading"><RefreshCw/>刷新</button>
+ <router-link v-if="page==='inventory'&&hasBastionAccess" class="link" :to="{path:'/asset/bastion',query:{tab:'access'}}">运维访问</router-link>
  <template v-if="page==='inventory'">
   <button @click="exportCsv" v-if="can('asset.server.read')"><Download/>导出</button>
   <button v-if="can('asset.server.create')" @click="kind='server';form={group_id:createGroups('asset.server.create')[0]?.id,csv:''};view='批量导入'"><Upload/>导入</button>
@@ -152,6 +154,7 @@ onMounted(async()=>{await load();if(route.query.id&&props.page==='inventory')saf
  <td><button v-if="permitted(v,'update')&&!['accounts','environments'].includes(page)" class="link" @click="edit(v)">编辑</button>
  <button v-if="page==='inventory'" class="link" @click="showHistory(v)">历史</button>
  <button v-if="auth.user?.admin" class="link" @click="selectResource(v)">授权</button>
+ <router-link v-if="page==='inventory'&&v.kind==='server'&&hasBastionAccess" class="link" :to="{path:'/asset/bastion',query:{tab:'access',server:v.id}}">运维访问</router-link>
  <button v-if="page==='accounts'" class="link" @click="attestations(v)">主机证明</button>
  <button v-if="permitted(v,'delete')" class="link red" @click="drop(v)">移除</button><button v-else-if="page!=='inventory'" class="link" @click="show(v)">详情</button></td></tr></tbody>
  </table></div>
@@ -168,6 +171,7 @@ onMounted(async()=>{await load();if(route.query.id&&props.page==='inventory')saf
  <div v-else-if="view==='变更历史'" class="stack"><div v-for="v in history" :key="v.revision"><b>v{{v.revision}}　{{v.name}}</b> · {{stamp(v.updated_at)}}<p class="muted">{{v.data.address}}:{{v.data.port}} · {{environment(v.data.environment)}} · {{stateLabel[v.state]}} · {{v.data.tags?.join('、')}}</p></div></div>
  <div v-else-if="view==='详情'&&detail" class="stack">
   <h2>{{detail.name}} <span class="tag blue">v{{detail.revision}}</span></h2><small class="mono">{{detail.id}}</small>
+  <p v-if="detail.kind==='server'&&hasBastionAccess"><router-link :to="{path:'/asset/bastion',query:{tab:'access',server:detail.id}}" @click="view=''">前往运维访问 ↗</router-link></p>
   <div class="fields"><p>归属组　{{name(detail.group_id)}}</p><p>状态　{{stateLabel[detail.state]}}</p></div>
   <template v-if="detail.kind==='business'"><p>入口　{{detail.data.entries.join('、')||'未登记'}}</p><p>别名　{{detail.data.aliases.join('、')||'—'}}</p>
    <h3>已登记依赖</h3><div class="row" v-for="d in detail.data.dependencies" :key="d.id"><span>{{detail.data.dependencies.find((x:Row)=>x.id===d.from)?.name||detail.name}}</span><small>{{d.relation}} → </small><router-link :to="'/asset/inventory?id='+d.id">{{d.name}}</router-link><span class="tag">{{d.status==='confirmed'?'已确认':'待核实'}}</span></div>

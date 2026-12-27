@@ -10,6 +10,7 @@ import Modal from './components/platform/Modal.vue'
 import {auth,bootstrap,logout,safe,sync,toast} from './api/platformV1'
 import Inbox from './components/platform/Inbox.vue'
 import Login from './platform/Login.vue'
+import FirstLogin from './platform/FirstLogin.vue'
 const route=useRoute(),router=useRouter()
 const collapsed=ref(false),mobileOpen=ref(false),menu=ref(false),searchOpen=ref(false),q=ref('')
 const icons:Record<string,any>={asset:Server,observability:Activity,automation:MonitorCog,delivery:FolderGit2,alert:PanelsTopLeft,aiops:Bot,knowledge:BookOpenText,itsm:ScrollText,bastion:Terminal}
@@ -45,6 +46,10 @@ async function check(){
  await safe(sync)
  if(!allowed.value)await router.replace(blockedPage(route.path))
 }
+function enter(){
+ if(auth.mustChange)return
+ router.replace(allowed.value?route.fullPath:blockedPage(route.path))
+}
 function key(e:KeyboardEvent){
  if(e.key==='Escape')close()
  if(auth.user&&e.key.toLowerCase()==='k'&&(e.ctrlKey||e.metaKey)){e.preventDefault();searchOpen.value=true}
@@ -63,7 +68,8 @@ onUnmounted(()=>{window.removeEventListener('keydown',key);document.removeEventL
 </script>
 <template>
 <div v-if="auth.checking" class="loading">正在连接 AIOps…</div>
-<Login v-else-if="!auth.user" @success="router.replace(allowed?route.fullPath:blockedPage(route.path))"/>
+<Login v-else-if="!auth.user" @success="enter"/>
+<FirstLogin v-else-if="auth.mustChange" @done="router.replace('/')"/>
 <div class="shell" v-else :class="{collapsed,expanded:mobileOpen}" @click="menu=false">
  <div class="shade" @click="close"></div>
  <aside class="sidebar">

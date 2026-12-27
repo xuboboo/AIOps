@@ -1,0 +1,20 @@
+# Build context allowlist for deploy/compose/images.Dockerfile.
+# This file is Dockerfile-specific and leaves the repository root .dockerignore
+# (used by the d0 stage-directory builds) untouched.
+**
+!go.mod
+!go.sum
+!compose_assets.go
+!backend/**
+!frontend/**
+!deploy/**
+
+# Never send host-local state or bulky installed dependencies to the builder.
+.local
+.venv
+.git
+frontend/node_modules
+frontend/dist
+backend/**/*_test.go
+**/__pycache__
+deploy/compose/minio-data/.keep

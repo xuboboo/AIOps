@@ -45,7 +45,7 @@ func publish(t *execution.Task, out *ReleaseOutput) (reason string) {
 		return err
 	}
 	defer link.Close()
-	reason = link.Publish(ctx, in.Application, in.Environment, in.Previous, in.Digest, in.Content, func() bool {
+	reason = link.Publish(ctx, in.Directory, in.Application, in.Environment, in.Previous, in.Digest, in.Content, func() bool {
 		var ok struct{ Allow bool }
 		t.Call("check", t.Claim, &ok)
 		return ok.Allow && ctx.Err() == nil

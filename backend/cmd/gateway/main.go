@@ -70,11 +70,17 @@ func selectRoute(s string, routes []Route) string {
 }
 func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := RequestID(r)
+	inbound := "https"
+	wsScheme := "wss"
+	if r.TLS == nil {
+		inbound = "http"
+		wsScheme = "ws"
+	}
 	w.Header().Set("X-Request-ID", id)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' "+wsScheme+"://"+r.Host)
 	deny := func(code int) {
 		Write(w, code, Problem{Status: code, Code: "gateway.route.denied", Message: http.StatusText(code), RequestID: id})
 	}
@@ -82,9 +88,11 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(400)
 		return
 	}
-	if origin := r.Header.Get("Origin"); origin != "" && origin != "https://"+r.Host {
-		deny(403)
-		return
+	if origin := r.Header.Get("Origin"); origin != "" {
+		if origin != inbound+"://"+r.Host {
+			deny(403)
+			return
+		}
 	}
 	s := r.URL.Path
 	host := ""
@@ -141,15 +149,30 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	target := &url.URL{Scheme: "https", Host: host}
 	forward := &httputil.ReverseProxy{
-		Rewrite:   func(pr *httputil.ProxyRequest) { pr.SetURL(target); pr.Out.Header.Set("X-Request-ID", id) },
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.Header.Set("X-Request-ID", id)
+			pr.Out.Header.Set("X-Forwarded-Proto", inbound)
+		},
 		Transport: p.client.Transport, ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) { deny(503) },
 	}
 	forward.ServeHTTP(w, r)
 }
+
+func gatewayScheme() string {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("AIOPS_GATEWAY_SCHEME")), "https") {
+		return "https"
+	}
+	return "http"
+}
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
-		client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: Roots(), MinVersion: tls.VersionTLS12}}, Timeout: 4 * time.Second}
-		res, err := client.Get("https://localhost/api/v1/auth/options")
+		scheme := gatewayScheme()
+		client := &http.Client{Timeout: 4 * time.Second}
+		if scheme == "https" {
+			client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: Roots(), MinVersion: tls.VersionTLS12}}
+		}
+		res, err := client.Get(scheme + "://localhost/api/v1/auth/options")
 		if err != nil || res.StatusCode != 200 {
 			os.Exit(1)
 		}
@@ -158,8 +181,12 @@ func main() {
 	}
 	ctx, cancel := Signal()
 	defer cancel()
-	pair, err := tls.LoadX509KeyPair(SecretDir+"public.crt", SecretDir+"public.key")
-	Must(err)
 	p := &proxy{client: Client(), assets: http.FileServer(http.Dir("/www"))}
-	Serve(ctx, ":443", p, &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12})
+	if gatewayScheme() == "https" {
+		pair, err := tls.LoadX509KeyPair(SecretDir+"public.crt", SecretDir+"public.key")
+		Must(err)
+		Serve(ctx, ":443", p, &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12})
+		return
+	}
+	Serve(ctx, ":80", p, nil)
 }
