@@ -13,7 +13,7 @@
 
 ## T04 配置制品和版本回滚
 
-1. 为测试服务建立独立配置应用和环境，避免覆盖其他制品的版本指针。发布目标为受控 publisher 账号的 SFTP 测试目录。
+1. 为服务建立独立配置应用和部署环境。部署环境由配置人员选择目标服务器、具备 `delivery` 用途的 SSH 账号和绝对部署目录（建议使用只对目标目录有写权限的专用非 root 账号）；同一服务器的写占用会互斥，避免覆盖其他制品/环境的版本指针。当前发布目标不再固定为 publisher 账号或 `/artifacts/`。
 2. 在持续集成与交付 → 制品仓库 → 新建配置中输入名称和单层 JSON 对象。配置键以英文字母开头，最长 64 个字符，可含数字、下划线和短横线。最多 128 项，整体不超过 64 KiB。值支持布尔值、可由浏览器精确表示的整数和短字符串。
 3. 例如首次将 `{"enabled":true,"limit":30}` 归档，再将 `{"limit":60,"retries":2}` 归档为第二份制品。不要写入任何凭据。字段名检查不能识别所有敏感内容。每份制品有独立 ID 和 SHA-256 摘要。
 4. 从制品创建发布草稿。具备项目制品查看、下载和发布记录读取权限的成员可在发布详情核对新增、变更和移除的字段。对比已有版本需要前一条发布记录的读取权限，两份制品都须为标准配置。
@@ -27,7 +27,7 @@
 .\.venv\Scripts\python.exe scripts/database_target.py --deployment-port 10000 --name orders-monitor --host db.example.org --database business_orders --user monitor_orders --credential <凭据UUID> --ca ca.pem
 ```
 
-`--deployment-port` 填网关的宿主端口：V1.1 默认 HTTP 为 `10000`；如以 `--port 10443 --scheme https` 等旧方式启动，填对应的实际端口。脚本按原部署方向自动选择 HTTP/HTTPS。管理员须先在浏览器完成首次改密；命令行工具读取 `.local/<项目名>/secrets/install/admin-password`，首登改密不会回写该初值文件，执行前请确保其中是当前有效密码或改用浏览器管理界面。
+`--deployment-port` 填网关的宿主端口：根 `compose.yaml` 默认 HTTP 为 `10000`（仅本机访问时 `WEB_BIND=127.0.0.1`）；如配置 `AIOPS_GATEWAY_SCHEME=https` 或使用旧 `--scheme https` 验收实例，按实际端口和方向填写。脚本按原部署方向自动选择 HTTP/HTTPS。管理员须先在浏览器完成首次改密；旧命令行工具读取 `.local/<项目名>/secrets/install/admin-password`，首登改密不会回写该初值文件，执行前请确保其中是当前有效密码或改用浏览器管理界面。
 
 数据库目标没有受控 HTTP 操作，连接使用 `verify-full` 校验证书与主机名。在连接管理中选此目标新建连接，点击“数据库状态”。只查询版本、是否处于恢复状态、容量、连接数、死锁计数和运行时长。结果取决于数据库账号的统计视图权限。未提供自由 SQL 输入。
 

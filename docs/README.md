@@ -1,6 +1,6 @@
 # AIOps 文档
 
-> **当前口径（2026-12-27）**：`docs/00-…` 至 `docs/11-…` 已同步根目录 V1.1 重设计全部 43 份文件；代码实现进度、已实现/未实现判断与生产接入路线见 **[V1.1 融合与生产接入差距评估](V1.1-GAP-ANALYSIS.md)**。**本地 demo 部署入口、演示种子/轮换脚本、演示截图与演示说明已删除；生产部署入口是 [scripts/deploy.py](../scripts/deploy.py)，见 [部署指南](deploy/README.md)。** V1.1 设计文档描述目标，不代表代码已通过 V1.1/T09 验收；旧 `first-runs.md` 是 V1.0 范围的实测历史记录，其中的演示章节随 demo 入口移除，不能再按原文复现。
+> **当前口径（2026-12-28）**：`docs/00-…` 至 `docs/11-…` 已同步根目录 V1.1 重设计全部 43 份文件；代码实现进度、已实现/未实现判断与生产接入路线见 **[V1.1 融合与生产接入差距评估](V1.1-GAP-ANALYSIS.md)**。**本地 demo 部署入口、演示种子/轮换脚本、演示截图与演示说明已删除；生产部署入口是根 [compose.yaml](../compose.yaml) + [deploy/bom.lock.json](../deploy/bom.lock.json) 的单机 Docker Compose 全栈（唯一生产入口），见 [部署指南](deploy/README.md) 与 [COMPOSE.md](deploy/COMPOSE.md)。旧 `scripts/deploy.py` / `scripts/d0.py` 只保留作旧布局验收工具，不再是生产部署入口。** V1.1 设计文档描述目标，不代表代码已通过 V1.1/T09 验收；旧 `first-runs.md` 是 V1.0 范围的实测历史记录，其中的演示章节随 demo 入口移除，不能再按原文复现。
 
 ## 代码交付与实测
 
@@ -15,6 +15,7 @@
 | 2026-12-27 生产加固（备份恢复/占用收口/R18/R21） | [生产加固验证记录](deploy/evidence/production-hardening-2026-12-27.md) |
 | 2026-12-27 内置 Alertmanager 集成（页面/静默/分组/抑制/真实告警） | [Alertmanager 集成验证记录](deploy/evidence/alertmanager-integration-2026-12-27.md) |
 | 2026-12-27 自主处置 v1（AI 建议/白名单动作/双人武装/告警事件闭环） | [自主处置 v1 验证记录](deploy/evidence/autonomy-v1-2026-12-27.md) |
+| 持续集成两步走（Git/参数化构建/部署/外部制品/OTA 项目接口） | [持续集成两步走进度](deploy/ci-two-step-progress-2026-12-27.md) · [本地隔离全栈验证](deploy/evidence/ci-ota-local-verification-2026-12-27.md) |
 | 核对旧版功能交付与测试覆盖 | [分模块实测](deploy/evidence/first-runs.md) · [代码审计与复验](deploy/evidence/audit-2111875.md) |
 | 让 Agent 安装生产实例 | [Agent 安装说明](AGENT_INSTALL.md) |
 

@@ -18,6 +18,7 @@ docker compose up -d --build
 - **完整部署说明、环境变量、镜像/BOM、升级、运维命令与验证边界**：见 [COMPOSE.md](COMPOSE.md)。
 - **内置受管 Alertmanager（页面配置分组/抑制/静默）**：见 [COMPOSE.md §2.7](COMPOSE.md) 与 [Alertmanager 集成验证记录](evidence/alertmanager-integration-2026-12-27.md)。
 - **自主处置 v1（AI 只读诊断建议 + 白名单动作 + 双人短期机器授权 + 告警事件闭环）**：见 [自主处置 v1 验证记录](evidence/autonomy-v1-2026-12-27.md)；生产主机动作门禁/回滚/全自主仍未开放。
+- **持续集成与交付 / OTA 两步走（真实 Git 登记、选项参数、多文件 Go 构建、部署目录、Nexus raw/Harbor OCI、OTA 项目接口）**：见 [持续集成两步走进度](ci-two-step-progress-2026-12-27.md) 与 [本地隔离全栈验证](evidence/ci-ota-local-verification-2026-12-27.md)。
 - **备份、校验、隔离恢复**：见 [BACKUP-RESTORE.md](BACKUP-RESTORE.md)。
 - **首次登录、强制改密、开通权限与业务上手**：见 [快速上手](quickstart.md)。
 - **Agent 辅助安装**：见 [Agent 安装说明](../AGENT_INSTALL.md)。

@@ -2,6 +2,20 @@
 
 以下条目按仓库工作树与提交记录整理。
 
+## 2026-12-28：README / 部署口径更新
+
+- **生产部署只有一个入口**：根 `compose.yaml` + `deploy/bom.lock.json` 的单机 Docker Compose 全栈（默认 HTTP `10000`，22 个服务：19 个长期服务 + 3 个一次性引导）。`scripts/deploy.py` / `scripts/d0.py` / `scripts/upgrade.py` 只服务旧 `.local/<project>/compose.json` 验收/开发布局，不是生产入口，不得与 compose 项目同项目名/秘密目录混用。
+- 同步更新 [项目 README](../README.md)、[部署文档索引](README.md)、[部署指南](deploy/README.md)、[快速上手](deploy/quickstart.md) 与 [日常运维](deploy/operations.md)：移除旧 `scripts/deploy.py`/`--scheme https` 作为生产操作指引的描述，改为 `docker compose` 启停、检查与升级；补充持续集成/OTA、自主处置、内置 Alertmanager 的现状和验证边界。
+
+## 2026-12-27：持续集成与交付 / OTA 两步走
+
+- **真实 Git 接入**：内置只读 Git 客户端支持公开/Token/Basic/SSH 私钥和私有 HTTP 仓库；凭据经平台凭据引用（不写库记录/日志），SSH 需 SHA256 主机指纹，HTTPS 支持自定义 CA；源码按提交打包为受限归档。
+- **参数化构建**：Jenkins 风格 String / Text / Boolean / Choice 参数，默认值/必填/选项校验，入队保存 `inputs` 快照，构建包生成 `AIOpsBuildParams`。
+- **多文件 Go 构建**：build-runner 在独立临时目录编译指定主包，Linux/amd64 Go 1.26.12，仅标准库或仓库 vendor；不保存编译日志。隔离镜像内 `TestNativeTree` 实测通过。
+- **部署与外部制品库**：部署环境可选服务器、`delivery` 用途账号和绝对目录（不再固定测试资产/publisher/`/artifacts/`）；项目内可配置 Nexus raw / Harbor OCI，制品页手动推送（Nexus 带 SHA-256 校验头；Harbor Blob/OCI manifest 上传并回读）。
+- **OTA 项目接口**：`ota_project_tokens` + 项目级自动化令牌、`GET/POST /hooks/delivery/ota-project/packages`、`POST .../transition`、`GET .../reports`；可在项目绑定代码项目限制制品来源；原生流水线开放 Webhook（push/tag）自动触发，兼容 HTTPS 与 SSH 地址比对。
+- **验证**：隔离项目 `aiops-ci-verify`（`10086`）用最终镜像 18 个全部构建，19 服务 healthy/3 one-shot Exited(0)，登录首登改密、9 模块就绪、迁移生效、OTA 令牌 API/401 边界/浏览器页面通过；记录见 [本地隔离验证](deploy/evidence/ci-ota-local-verification-2026-12-27.md)。真实外部 Git/SSH 目标机/Nexus/Harbor 仍未联网实测，不是 T09 验收。
+
 ## 2026-12-27：堡垒机 SSH 交互与审计
 
 - T10 新增 `ssh` 交互模式：PTY Shell、策略命令黑名单、独立命令记录、完整终端 asciicast 录像/回放、SFTP 列表/上传/下载（策略根目录、逐操作审计）。
@@ -12,10 +26,10 @@
 ## 2026-12-27：生产化清理
 
 - **移除本地演示部署**：删除 `scripts/demo.py`（本地演示启动/停止/验证/轮换入口）、演示种子脚本、演示浏览器验证、演示凭据轮换脚本、演示截图及 README/部署指南/模型文档中的演示章节。仓库不再提供演示环境、演示数据或演示凭据。
-- **新增生产部署入口**：`scripts/deploy.py` 提供 `preflight / up / status / down / logs`，默认以 `aiops` 项目、V1.1 D-01 的 `HTTP :10000`、全部业务模块启动；不写入示例资产、合成告警、示例仓库/SSH 目标或演示模型。初始管理员密码由部署人提供或随机生成并写入受保护文件；首次部署即可用、不依赖演示脚本完成初始化。
+- **过渡部署工具（已被 compose 取代）**：`scripts/deploy.py` 提供 `preflight / up / status / down / logs`，是当时过渡的 `.local/<project>/compose.json` 安装器；随后由根 `compose.yaml` + BOM + 一次性引导取代为唯一生产入口，现仅保留作旧验收/L0 工具。初始管理员密码由部署人提供或随机生成并写入受保护文件；首次部署即可用、不依赖演示脚本完成初始化。
 - **README/部署文档改为生产优先**：重写项目首页、部署指南、首次使用、Agent 安装说明、模型接入与专业集成文档；验收测试只面向一次性项目 `aiops-check`，与生产部署隔离。
 - 移除测试夹具和前端 OTA 示例中的演示分支/演示占位值；模型验收夹具所需权重改为测试自行按摘要下载。
-- **Compose 生产入口 + BOM**：新增根 `compose.yaml`（21 服务，默认 HTTP 10000）、`deploy/bom.lock.json`、`scripts/bom.py`、compose 内一次性引导 `deploy-init`（secrets/数据库迁移/空库 seed/MinIO 初始化）。`docker compose up -d --build` 可启动全栈；BOM 校验、隔离项目全栈实测通过。
+- **Compose 生产入口 + BOM**：新增根 `compose.yaml`（21 服务，后加内置 Alertmanager 为 22 服务，默认 HTTP 10000）、`deploy/bom.lock.json`、`scripts/bom.py`、compose 内一次性引导 `deploy-init`（secrets/数据库迁移/空库 seed/MinIO 初始化）。`docker compose up -d --build` 可启动全栈；BOM 校验、隔离项目全栈实测通过。
 - **平台备份/恢复**：新增 `scripts/platform_backup.py`（backup/verify/restore）与 `docs/deploy/BACKUP-RESTORE.md`；备份 PostgreSQL 集群、secrets（含 `vault_key`）、MinIO 对象卷、BOM/元数据；恢复到全新项目/独立 secrets，并撤销会话/令牌/租约/委托、将 active 占用转 unknown。L0 与全栈带对象恢复演练通过。
 - **写占用/unknown 收口**：新增平台 `occupancies`/`occupancy_scope`/`unknown_reviews`（迁移 013/014）、内部 mTLS `occupancies/acquire|renew|release`、管理 `unknown/*` API 与前端「系统管理 → 待核验」；T04 发布写占用、T03 作业读占用、T10 会话占用接入；租约过期保持 unknown，双人复核后释放。平台 mTLS/双人复核 L0 实测通过。
 - **R18 告警复发窗口 W**：规则固定 W（默认 24h，可配 0），语义版本固定，窗口内复用 incident/窗口外与语义变更新建，迟到/旧恢复不关新轮；单测通过。

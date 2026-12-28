@@ -4,12 +4,12 @@
 
 ## 1. 登录并完成强制改密
 
-打开 `http://<主机>:10000/`（仅本机试用为 `http://localhost:10000/`；`--scheme https` 时按实际地址）。
+打开 `http://<主机>:10000/`（仅本机试用为 `http://localhost:10000/`；这是根 `compose.yaml` 的默认 HTTP 入口）。如按 [COMPOSE.md](COMPOSE.md) 设置 `AIOPS_GATEWAY_SCHEME=https` 与 `WEB_CONTAINER_PORT=443`，或置于 TLS 反向代理后，请改用对应的 `https://` 地址。
 
 - 初始管理员账号为 `admin`（或在首次部署前设置的 `ADMIN_USERNAME`）。
 - 初始密码在 `.local/aiops/secrets/install/admin-password`，或在首次部署前提供的 `ADMIN_INITIAL_PASSWORD`。
 - 首次登录后只会进入“修改初始密码”页。设定至少 12 个字符的新密码后，初始密码立即失效、旧会话撤销。新密码不会回写到初值文件；请存入组织的密码管理系统。
-- 若需命令行工具（`console.py`、`monitor_target.py`、`database_target.py`、`attest.py`）继续工作，先完成浏览器改密，再把 `.local/aiops/secrets/install/admin-password` 更新为当前有效密码。
+- 旧命令行辅助工具（`console.py`、`monitor_target.py`、`database_target.py`、`attest.py`）读取 `.local/<项目名>/secrets/install/admin-password`；如仍使用它们，请先完成浏览器改密，再把该初值文件更新为当前有效密码。根 `compose.yaml` 实例的日常运行检查请用 `docker compose ps/logs`，不依赖这些旧布局工具。
 
 ## 2. 开通业务入口与授权
 
@@ -36,7 +36,7 @@
 ## 5. 自动化、交付与访问（受控试点）
 
 - **自动化运维**：创建版本化模板（健康、运行时长、磁盘只读检查），由另一账号审核；预览目标/账号、提交、独立审批后由执行池经 SSH/Ansible 运行。失败/未知不会盲目重放。
-- **持续集成与交付**：登记项目、应用、环境与 Git 仓库；当前仓库构建只接受受限的单个 `main.go` 示例，发布只写隔离测试目录；**不能用于真实工程构建或生产发布**。
+- **持续集成与交付**：登记项目/应用/部署环境与 HTTP(S) 或 SSH Git 仓库，定义 String/Text/Boolean/Choice 选项参数并构建多文件 Go 主包（native、离线标准库或 vendor）；发布时选择部署环境中的服务器、具备 `delivery` 用途的账号和目录；制品自动归档到平台，可在制品页手动推送 Nexus raw 或 Harbor OCI；OTA 项目可创建项目级令牌，供 CI 用项目接口创建和推进版本。原生流水线支持 Webhook/定时自动构建。真实外部 Git、SSH 目标机、Nexus/Harbor 端点和生产主机权限需按现场配置并另行验收；构建不保存编译日志。
 - **运维工单**：在「运维工单」新建、领取、转派、提交与确认；可关联事件与资产。按处理组配置未领取/无进展/超期/待确认提醒、升级、兜底组与核验人交接（不自动关单/审批/执行；真实投递链路需按 T09 联验）。
 - **智能运维**：在「智能运维 → 助手/智能分析」选择已授权业务、环境与时间窗发起只读调查；结果展示事实、证据、候选、缺失与只读检查建议。外部模型未放行，规则排序不因无告警而停止。
 - **知识库**：当前使用平台自建知识库（检索、版本、差异、回收站、原文定位）；尚未接入 V1.1 指定的 WeKnora。
@@ -50,7 +50,7 @@
 
 ## 7. 验收自己的实例
 
-- `scripts/deploy.py status` 与 `scripts/deploy.py logs` 检查运行与就绪。
+- 在仓库根目录用 `docker compose ps` 查看 19 个长期服务是否 healthy、3 个一次性引导是否 `Exited (0)`，用 `docker compose logs --tail 200 gateway platform delivery` 排查；或访问 `http://127.0.0.1:10000/api/v1/auth/options` 确认网关响应。根 `compose.yaml` 是唯一生产部署入口，不再使用旧 `scripts/deploy.py` 的 `status`/`logs` 命令检查它。
 - 首次接入后先用合成但不含敏感数据的事件/资产走通授权、审计、撤权；再接入真实来源。
 - 任何故障或未就绪先查平台「安全与审计」和容器日志；不要把日志、`.local/` 秘密、数据库导出直接贴到工单。
 - 本仓库的 `tests/` 集成套件只用于 `aiops-check` 一次性验收项目，**不能对生产 `aiops` 运行**。
